@@ -1,0 +1,6 @@
+{
+  "name": "CivicQuest",
+  "description": "Voice-first, multilingual gamified civic engagement platform motivating everyday responsible citizenship across Indian neighbourhoods.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

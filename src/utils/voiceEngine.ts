@@ -1,0 +1,527 @@
+import { LANGUAGES } from '../data/civicData';
+import { CitizenProfile, LanguageCode, Mission, MissionCategory } from '../types/civic';
+
+export interface VoiceIntentResult {
+  transcript?: string;
+  replyText: string;
+  englishSpokenText: string;
+  recommendedMission?: Mission;
+  detectedCategory?: MissionCategory | 'status';
+  isCompletionReport?: boolean;
+  audioWavBase64?: string | null;
+}
+
+export interface VoiceCapability {
+  hasNativeVoice: boolean;
+  voice: SpeechSynthesisVoice | null;
+}
+
+const ROBOTIC_VOICE_PATTERN =
+  /espeak|festival|mbrola|zarvox|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|pipe organ|trinoids|whisper|wobble|fred|kathy|junior|ralph|superstar|organ/i;
+
+const PREFERRED_VOICE_PATTERN =
+  /google|microsoft|natural|neural|online|enhanced|premium|lekha|veena|rishi|swara|heera|neerja|prabhat|valluvar|shruti|mohan|sapna|tanvi|priya|aditi|raveena|samantha|daniel|karen/i;
+
+const WASTE_KEYWORDS = [
+  'waste',
+  'garbage',
+  'trash',
+  'bin',
+  'segregat',
+  'plastic',
+  'compost',
+  'wet',
+  'dry',
+  'recycle',
+  'ewaste',
+  'battery',
+  'कचरा',
+  'गीला',
+  'सूखा',
+  'குப்பை',
+  'மக்கும்',
+  'చెత్త',
+  'తడి',
+  'పొడి',
+  'ಕಸ',
+  'ಹಸಿ',
+  'ಒಣ',
+  'বর্জ্য',
+  'ময়লা',
+  'ओला',
+  'सुका',
+];
+
+const WATER_KEYWORDS = [
+  'water',
+  'tap',
+  'leak',
+  'drain',
+  'rain',
+  'save',
+  'pipe',
+  'drip',
+  'पानी',
+  'जल',
+  'नल',
+  'लीक',
+  'தண்ணீர்',
+  'நீர்',
+  'குழாய்',
+  'నీరు',
+  'నీటి',
+  'కుళాయి',
+  'ನೀರು',
+  'ನಲ್ಲಿ',
+  'জল',
+  'ট্যাপ',
+  'पाणी',
+  'नळ',
+];
+
+const PUBLIC_SPACE_KEYWORDS = [
+  'park',
+  'bench',
+  'street',
+  'bus',
+  'footpath',
+  'clean',
+  'litter',
+  'sweep',
+  'पार्क',
+  'बेंच',
+  'सफाई',
+  'फुटपाथ',
+  'பூங்கா',
+  'தூய்மை',
+  'பேருந்து',
+  'పార్క్',
+  'శుభ్రత',
+  'ఉద్యాన',
+  'ಉದ್ಯಾನ',
+  'ಸ್ವಚ್ಛತೆ',
+  'পার্ক',
+  'পরিচ্ছন্নতা',
+  'उद्यान',
+  'स्वच्छता',
+];
+
+const ENERGY_KEYWORDS = [
+  'light',
+  'energy',
+  'power',
+  'lamp',
+  'corridor',
+  'switch',
+  'बिजली',
+  'लाइट',
+  'மின்சார',
+  'విద్యుత్',
+  'ದೀಪ',
+  'আলো',
+  'दिवे',
+];
+
+const STATUS_KEYWORDS = [
+  'rank',
+  'xp',
+  'score',
+  'streak',
+  'level',
+  'leaderboard',
+  'badge',
+  'progress',
+  'स्टेटस',
+  'स्कोर',
+  'रैंक',
+  'स्ट्रीक',
+  'மதிப்பெண்',
+  'தரவரிசை',
+  'ర్యాంక్',
+  'స్కోర్',
+  'ಶ್ರೇಣಿ',
+  'ಅಂಕ',
+  'র‍্যাংক',
+  'স্ট্রিক',
+  'रँक',
+];
+
+const COMPLETION_KEYWORDS = [
+  'i sorted',
+  'i fixed',
+  'i cleaned',
+  'i cleared',
+  'i did',
+  'i completed',
+  'finished',
+  'done',
+  'already',
+  'logged',
+  'अलग किया',
+  'साफ किया',
+  'ठीक किया',
+  'பிரித்தேன்',
+  'சுத்தம் செய்தேன்',
+  'వేరు చేశాను',
+  'ಬೇರ್ಪಡಿಸಿದ್ದೇನೆ',
+  'আলাদা করেছি',
+  'वेगळा केला',
+];
+
+export function interpretCivicSpeechLocal(
+  utterance: string,
+  language: LanguageCode,
+  missions: Mission[],
+  citizen: CitizenProfile,
+  wardRank: number,
+  explicitHint?: MissionCategory | 'status'
+): VoiceIntentResult {
+  const normalized = utterance.toLowerCase();
+  const langConfig = LANGUAGES.find((l) => l.code === language) ?? LANGUAGES[0];
+  const enConfig = LANGUAGES[0];
+
+  const isCompletionReport = COMPLETION_KEYWORDS.some((kw) => normalized.includes(kw));
+
+  let intent: MissionCategory | 'status' | undefined = explicitHint;
+
+  if (!intent) {
+    if (STATUS_KEYWORDS.some((kw) => normalized.includes(kw))) {
+      intent = 'status';
+    } else if (WATER_KEYWORDS.some((kw) => normalized.includes(kw))) {
+      intent = 'water';
+    } else if (WASTE_KEYWORDS.some((kw) => normalized.includes(kw))) {
+      intent = 'waste';
+    } else if (PUBLIC_SPACE_KEYWORDS.some((kw) => normalized.includes(kw))) {
+      intent = 'public_space';
+    } else if (ENERGY_KEYWORDS.some((kw) => normalized.includes(kw))) {
+      intent = 'energy';
+    }
+  }
+
+  if (intent === 'status') {
+    const replyText = langConfig.replyTemplates.statusSummary
+      .replace('{xp}', String(citizen.xp))
+      .replace('{streak}', String(citizen.streakDays))
+      .replace('{rank}', String(wardRank));
+
+    const englishSpokenText = enConfig.replyTemplates.statusSummary
+      .replace('{xp}', String(citizen.xp))
+      .replace('{streak}', String(citizen.streakDays))
+      .replace('{rank}', String(wardRank));
+
+    return { replyText, englishSpokenText, detectedCategory: 'status' };
+  }
+
+  if (intent === 'waste' || intent === 'water' || intent === 'public_space' || intent === 'energy') {
+    const categoryMissions = missions.filter((m) => m.category === intent);
+    const uncompleted = categoryMissions.find((m) => !citizen.completedMissionIds.includes(m.id));
+    const recommendedMission = uncompleted ?? categoryMissions[0];
+
+    const templateMap: Record<MissionCategory, string> = {
+      waste: langConfig.replyTemplates.wasteMission,
+      water: langConfig.replyTemplates.waterMission,
+      public_space: langConfig.replyTemplates.publicSpaceMission,
+      energy: langConfig.replyTemplates.energyMission,
+    };
+
+    const enTemplateMap: Record<MissionCategory, string> = {
+      waste: enConfig.replyTemplates.wasteMission,
+      water: enConfig.replyTemplates.waterMission,
+      public_space: enConfig.replyTemplates.publicSpaceMission,
+      energy: enConfig.replyTemplates.energyMission,
+    };
+
+    const replyText =
+      isCompletionReport && language === 'en-IN'
+        ? `Well done. Upload a quick photo for "${recommendedMission.title}" below to claim ${recommendedMission.xpReward} XP.`
+        : templateMap[intent];
+
+    return {
+      replyText,
+      englishSpokenText: enTemplateMap[intent],
+      recommendedMission,
+      detectedCategory: intent,
+      isCompletionReport,
+    };
+  }
+
+  const nextRecommended =
+    missions.find((m) => !citizen.completedMissionIds.includes(m.id)) ?? missions[0];
+
+  return {
+    replyText: langConfig.replyTemplates.fallback,
+    englishSpokenText: `${enConfig.replyTemplates.fallback} Recommended mission: ${nextRecommended.title}.`,
+    recommendedMission: nextRecommended,
+  };
+}
+
+export async function processVoiceTurnWithServer(params: {
+  audioBlob?: Blob;
+  text?: string;
+  language: LanguageCode;
+  missions: Mission[];
+  citizen: CitizenProfile;
+  wardRank: number;
+  includeAudio: boolean;
+  explicitHint?: MissionCategory | 'status';
+}): Promise<VoiceIntentResult> {
+  const langConfig = LANGUAGES.find((l) => l.code === params.language) ?? LANGUAGES[0];
+
+  let audioBase64: string | undefined;
+  let mimeType: string | undefined;
+
+  if (params.audioBlob && params.audioBlob.size > 0) {
+    mimeType = params.audioBlob.type || 'audio/webm';
+    audioBase64 = await blobToBase64(params.audioBlob);
+  }
+
+  try {
+    const response = await fetch('./api/voice-turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audioBase64,
+        mimeType,
+        text: params.text,
+        language: params.language,
+        languageName: langConfig.englishName,
+        includeAudio: params.includeAudio,
+        citizenSummary: {
+          name: params.citizen.name,
+          wardLabel: params.citizen.wardLabel,
+          xp: params.citizen.xp,
+          streakDays: params.citizen.streakDays,
+          wardRank: params.wardRank,
+          completedMissionIds: params.citizen.completedMissionIds,
+        },
+        missions: params.missions.map((m) => ({
+          id: m.id,
+          title: m.title,
+          category: m.category,
+          xpReward: m.xpReward,
+          durationMinutes: m.durationMinutes,
+        })),
+      }),
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('STATIC_HOST');
+    }
+
+    const data = (await response.json()) as {
+      error?: string;
+      transcript?: string;
+      replyText?: string;
+      recommendedMissionId?: string;
+      isCompletionReport?: boolean;
+      audioWavBase64?: string | null;
+    };
+
+    if (!response.ok) {
+      if (response.status === 503) {
+        throw new Error('STATIC_HOST');
+      }
+      throw new Error(data.error || 'Voice request failed.');
+    }
+
+    const recommendedMission = params.missions.find((m) => m.id === data.recommendedMissionId);
+    const replyText = data.replyText ?? langConfig.replyTemplates.fallback;
+
+    return {
+      transcript: data.transcript ?? params.text,
+      replyText,
+      englishSpokenText: replyText,
+      recommendedMission,
+      isCompletionReport: data.isCompletionReport,
+      audioWavBase64: data.audioWavBase64,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message !== 'STATIC_HOST' && !message.includes('Failed to fetch')) {
+      throw err;
+    }
+
+    // Static GitHub Pages fallback when /api/* is absent
+    const fallbackUtterance = params.text?.trim() || langConfig.sampleCommands[0].spokenText;
+    const localResult = interpretCivicSpeechLocal(
+      fallbackUtterance,
+      params.language,
+      params.missions,
+      params.citizen,
+      params.wardRank,
+      params.explicitHint
+    );
+    return {
+      ...localResult,
+      transcript: fallbackUtterance,
+    };
+  }
+}
+
+export async function fetchServerTtsAudio(text: string): Promise<string | null> {
+  try {
+    const response = await fetch('./api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!response.ok || !contentType.includes('application/json')) {
+      return null;
+    }
+    const data = (await response.json()) as { audioWavBase64?: string };
+    return data.audioWavBase64 ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Failed to read audio stream.'));
+        return;
+      }
+      const commaIdx = reader.result.indexOf(',');
+      resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
+    };
+    reader.onerror = () => reject(new Error('Failed to encode audio.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+let activeAudioElement: HTMLAudioElement | null = null;
+
+export function playWavBase64Audio(
+  base64Wav: string,
+  onSpeakingChange?: (speaking: boolean) => void
+): boolean {
+  try {
+    stopAllVoicePlayback();
+    const audio = new Audio(`data:audio/wav;base64,${base64Wav}`);
+    activeAudioElement = audio;
+    audio.onplay = () => onSpeakingChange?.(true);
+    audio.onended = () => {
+      if (activeAudioElement === audio) activeAudioElement = null;
+      onSpeakingChange?.(false);
+    };
+    audio.onerror = () => {
+      if (activeAudioElement === audio) activeAudioElement = null;
+      onSpeakingChange?.(false);
+    };
+    void audio.play();
+    return true;
+  } catch {
+    onSpeakingChange?.(false);
+    return false;
+  }
+}
+
+export function stopAllVoicePlayback(): void {
+  if (activeAudioElement) {
+    try {
+      activeAudioElement.pause();
+      activeAudioElement.currentTime = 0;
+    } catch {
+      // Ignore
+    }
+    activeAudioElement = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export function isSpeechRecognitionSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as Record<string, unknown>;
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+export function isMediaRecorderSupported(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined'
+  );
+}
+
+export function getVoiceCapability(language: LanguageCode): VoiceCapability {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { hasNativeVoice: false, voice: null };
+  }
+  const voices = window.speechSynthesis.getVoices();
+  const targetLower = language.toLowerCase();
+  const targetBase = targetLower.split('-')[0];
+
+  const ranked = voices
+    .filter((v) => !ROBOTIC_VOICE_PATTERN.test(v.name))
+    .map((v) => {
+      const vl = v.lang.toLowerCase();
+      let score = -1;
+      if (vl === targetLower) score = 50;
+      else if (vl.startsWith(`${targetBase}-`) || vl === targetBase) score = 35;
+      if (score > 0 && PREFERRED_VOICE_PATTERN.test(v.name)) score += 25;
+      return { voice: v, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  return ranked.length > 0
+    ? { hasNativeVoice: true, voice: ranked[0].voice }
+    : { hasNativeVoice: false, voice: null };
+}
+
+export function speakBrowserFallback(
+  text: string,
+  language: LanguageCode,
+  englishFallbackText?: string,
+  onSpeakingChange?: (speaking: boolean) => void
+): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onSpeakingChange?.(false);
+    return;
+  }
+  const cap = getVoiceCapability(language);
+  let speechText = text;
+  let speechLang: string = language;
+  let voice = cap.voice;
+
+  if (!cap.hasNativeVoice && language !== 'en-IN') {
+    const enCap = getVoiceCapability('en-IN');
+    if (!enCap.voice || !englishFallbackText) {
+      onSpeakingChange?.(false);
+      return;
+    }
+    speechText = englishFallbackText;
+    speechLang = enCap.voice.lang;
+    voice = enCap.voice;
+  }
+
+  try {
+    stopAllVoicePlayback();
+    const formatted = speechText
+      .replace(/·/g, ', ')
+      .replace(/"/g, '')
+      .replace(/#(\d+)/g, 'rank $1')
+      .replace(/\bXP\b/g, 'points');
+
+    const utterance = new SpeechSynthesisUtterance(formatted);
+    utterance.lang = speechLang;
+    utterance.rate = 0.96;
+    if (voice) utterance.voice = voice;
+    utterance.onstart = () => onSpeakingChange?.(true);
+    utterance.onend = () => onSpeakingChange?.(false);
+    utterance.onerror = () => onSpeakingChange?.(false);
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    onSpeakingChange?.(false);
+  }
+}
