@@ -4,6 +4,7 @@ import { HeroOverview } from './components/HeroOverview';
 import { ImpactAndBadges } from './components/ImpactAndBadges';
 import { MissionBoard } from './components/MissionBoard';
 import { NeighbourhoodHub } from './components/NeighbourhoodHub';
+import { ProfilePage } from './components/ProfilePage';
 import { TopBar } from './components/TopBar';
 import { VoiceStudio } from './components/VoiceStudio';
 import {
@@ -44,10 +45,18 @@ function loadInitialState(): PersistedState {
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const loadedCitizen = parsed.citizen ?? INITIAL_CITIZEN;
-    const cleanedCitizen =
-      loadedCitizen.name === 'Ananya Sharma'
-        ? { ...loadedCitizen, name: INITIAL_CITIZEN.name }
-        : loadedCitizen;
+    const validLanguage: LanguageCode =
+      loadedCitizen.preferredLanguage === 'hi-IN' || loadedCitizen.preferredLanguage === 'te-IN'
+        ? loadedCitizen.preferredLanguage
+        : 'en-IN';
+    const cleanedCitizen = {
+      ...loadedCitizen,
+      name:
+        loadedCitizen.name === 'Ananya Sharma'
+          ? INITIAL_CITIZEN.name
+          : loadedCitizen.name,
+      preferredLanguage: validLanguage,
+    };
 
     return {
       citizen: cleanedCitizen,
@@ -68,6 +77,7 @@ function loadInitialState(): PersistedState {
 export default function App() {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [activeSection, setActiveSection] = useState<ActiveSection>('voice');
+  const [isProfileView, setIsProfileView] = useState(false);
   const [activeEvidenceMission, setActiveEvidenceMission] = useState<Mission | null>(null);
 
   useEffect(() => {
@@ -79,6 +89,8 @@ export default function App() {
   }, [state]);
 
   useEffect(() => {
+    if (isProfileView) return;
+
     const sectionIds: ActiveSection[] = ['voice', 'missions', 'neighbourhoods', 'impact'];
     const observer = new IntersectionObserver(
       (entries) => {
@@ -98,7 +110,7 @@ export default function App() {
     });
 
     return () => observer.disconnect();
-  }, []);
+  }, [isProfileView]);
 
   const wardRank = useMemo(() => {
     const sorted = [...state.wards].sort((a, b) => b.weeklyXp - a.weeklyXp);
@@ -107,9 +119,32 @@ export default function App() {
   }, [state.wards, state.citizen.wardId]);
 
   function handleNavigate(section: ActiveSection) {
+    if (section === 'profile') {
+      setIsProfileView(true);
+      setActiveSection('profile');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const wasProfile = isProfileView;
+    setIsProfileView(false);
     setActiveSection(section);
-    const target = document.getElementById(section);
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    if (wasProfile) {
+      window.setTimeout(() => {
+        const target = document.getElementById(section);
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else {
+      const target = document.getElementById(section);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  function handleGoHome() {
+    setIsProfileView(false);
+    setActiveSection('voice');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleStartVoiceQuest() {
@@ -259,6 +294,54 @@ export default function App() {
     });
   }
 
+  function handleSaveProfile(updates: {
+    name: string;
+    wardId: string;
+    wardLabel: string;
+    city: string;
+    preferredLanguage: LanguageCode;
+  }) {
+    setState((prev) => {
+      const baseWards = prev.wards
+        .filter((w) => w.id !== 'ward-custom')
+        .map((w) => ({
+          ...w,
+          isUserWard: w.id === updates.wardId,
+        }));
+
+      const nextWards =
+        updates.wardId === 'ward-custom'
+          ? [
+              ...baseWards,
+              {
+                id: 'ward-custom',
+                wardName: updates.wardLabel,
+                city: updates.city,
+                activeCitizens: 1,
+                weeklyXp: prev.citizen.xp,
+                wasteDivertedKg: prev.citizen.wasteKg,
+                waterSavedLitres: prev.citizen.waterLitres,
+                avgStreakDays: prev.citizen.streakDays,
+                isUserWard: true,
+              },
+            ]
+          : baseWards;
+
+      return {
+        ...prev,
+        citizen: {
+          ...prev.citizen,
+          name: updates.name,
+          wardId: updates.wardId,
+          wardLabel: updates.wardLabel,
+          city: updates.city,
+          preferredLanguage: updates.preferredLanguage,
+        },
+        wards: nextWards,
+      };
+    });
+  }
+
   function handleResetPrototype() {
     localStorage.removeItem(STORAGE_KEY);
     setState({
@@ -272,47 +355,62 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAFAF9] text-[#18181B]">
       <TopBar
-        activeSection={activeSection}
+        activeSection={isProfileView ? 'profile' : activeSection}
         onNavigate={handleNavigate}
+        onGoHome={handleGoHome}
         onStartVoiceQuest={handleStartVoiceQuest}
       />
 
-      <main>
-        <HeroOverview
-          citizen={state.citizen}
-          selectedLanguage={state.citizen.preferredLanguage}
-          wardRank={wardRank}
-          onSelectLanguage={handleSelectLanguage}
-          onStartVoiceQuest={handleStartVoiceQuest}
-          onBrowseMissions={() => handleNavigate('missions')}
-        />
+      {isProfileView ? (
+        <main>
+          <ProfilePage
+            citizen={state.citizen}
+            wards={state.wards}
+            wardRank={wardRank}
+            onSaveProfile={handleSaveProfile}
+            onBackToDashboard={handleGoHome}
+            onResetPrototype={handleResetPrototype}
+          />
+        </main>
+      ) : (
+        <main>
+          <HeroOverview
+            citizen={state.citizen}
+            selectedLanguage={state.citizen.preferredLanguage}
+            wardRank={wardRank}
+            onSelectLanguage={handleSelectLanguage}
+            onStartVoiceQuest={handleStartVoiceQuest}
+            onBrowseMissions={() => handleNavigate('missions')}
+            onOpenProfile={() => handleNavigate('profile')}
+          />
 
-        <VoiceStudio
-          citizen={state.citizen}
-          selectedLanguage={state.citizen.preferredLanguage}
-          missions={state.missions}
-          wardRank={wardRank}
-          onSelectLanguage={handleSelectLanguage}
-          onOpenMission={(mission) => setActiveEvidenceMission(mission)}
-          onRecordVoiceQuery={handleRecordVoiceQuery}
-        />
+          <VoiceStudio
+            citizen={state.citizen}
+            selectedLanguage={state.citizen.preferredLanguage}
+            missions={state.missions}
+            wardRank={wardRank}
+            onSelectLanguage={handleSelectLanguage}
+            onOpenMission={(mission) => setActiveEvidenceMission(mission)}
+            onRecordVoiceQuery={handleRecordVoiceQuery}
+          />
 
-        <MissionBoard
-          missions={state.missions}
-          completedMissionIds={state.citizen.completedMissionIds}
-          selectedLanguage={state.citizen.preferredLanguage}
-          onSelectMission={(mission) => setActiveEvidenceMission(mission)}
-        />
+          <MissionBoard
+            missions={state.missions}
+            completedMissionIds={state.citizen.completedMissionIds}
+            selectedLanguage={state.citizen.preferredLanguage}
+            onSelectMission={(mission) => setActiveEvidenceMission(mission)}
+          />
 
-        <NeighbourhoodHub
-          drives={state.drives}
-          wards={state.wards}
-          onToggleJoinDrive={handleToggleJoinDrive}
-          onContributeDrive={handleContributeDrive}
-        />
+          <NeighbourhoodHub
+            drives={state.drives}
+            wards={state.wards}
+            onToggleJoinDrive={handleToggleJoinDrive}
+            onContributeDrive={handleContributeDrive}
+          />
 
-        <ImpactAndBadges citizen={state.citizen} onResetPrototype={handleResetPrototype} />
-      </main>
+          <ImpactAndBadges citizen={state.citizen} onResetPrototype={handleResetPrototype} />
+        </main>
+      )}
 
       {activeEvidenceMission && (
         <EvidenceModal

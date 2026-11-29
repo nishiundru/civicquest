@@ -1,17 +1,10 @@
-export type LanguageCode =
-  | 'en-IN'
-  | 'hi-IN'
-  | 'ta-IN'
-  | 'te-IN'
-  | 'kn-IN'
-  | 'bn-IN'
-  | 'mr-IN';
+export type LanguageCode = 'en-IN' | 'hi-IN' | 'te-IN';
 
 export type MissionCategory = 'waste' | 'water' | 'public_space' | 'energy';
 
 export type MissionDifficulty = 'Quick Action' | 'Daily Habit' | 'Neighbourhood Drive';
 
-export type ActiveSection = 'missions' | 'voice' | 'neighbourhoods' | 'impact';
+export type ActiveSection = 'missions' | 'voice' | 'neighbourhoods' | 'impact' | 'profile';
 
 export interface LanguageOption {
   code: LanguageCode;

@@ -1,18 +1,25 @@
-import { Award, Compass, MapPin, Mic } from 'lucide-react';
+import { Award, Compass, MapPin, Mic, User } from 'lucide-react';
 import { ActiveSection } from '../types/civic';
 
 interface TopBarProps {
   activeSection: ActiveSection;
   onNavigate: (section: ActiveSection) => void;
+  onGoHome: () => void;
   onStartVoiceQuest: () => void;
 }
 
-export function TopBar({ activeSection, onNavigate, onStartVoiceQuest }: TopBarProps) {
+export function TopBar({
+  activeSection,
+  onNavigate,
+  onGoHome,
+  onStartVoiceQuest,
+}: TopBarProps) {
   const navItems: Array<{ id: ActiveSection; label: string }> = [
     { id: 'voice', label: 'Voice Desk' },
     { id: 'missions', label: 'Missions' },
     { id: 'neighbourhoods', label: 'Wards' },
     { id: 'impact', label: 'Impact' },
+    { id: 'profile', label: 'Profile' },
   ];
 
   return (
@@ -23,7 +30,7 @@ export function TopBar({ activeSection, onNavigate, onStartVoiceQuest }: TopBarP
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              onGoHome();
             }}
             className="font-display text-lg font-bold tracking-[-0.025em] text-[#18181B] whitespace-nowrap shrink-0"
           >
@@ -73,7 +80,7 @@ export function TopBar({ activeSection, onNavigate, onStartVoiceQuest }: TopBarP
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#E4E4E7] bg-[#FAFAF9] lg:hidden"
       >
-        <div className="grid h-14 grid-cols-4 items-center">
+        <div className="grid h-14 grid-cols-5 items-center">
           <button
             type="button"
             onClick={() => onNavigate('voice')}
@@ -113,6 +120,16 @@ export function TopBar({ activeSection, onNavigate, onStartVoiceQuest }: TopBarP
           >
             <Award className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>Impact</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('profile')}
+            className={`flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+              activeSection === 'profile' ? 'text-[#0F766E]' : 'text-[#52525B]'
+            }`}
+          >
+            <User className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <span>Profile</span>
           </button>
         </div>
       </nav>

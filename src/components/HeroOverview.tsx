@@ -10,6 +10,7 @@ interface HeroOverviewProps {
   onSelectLanguage: (lang: LanguageCode) => void;
   onStartVoiceQuest: () => void;
   onBrowseMissions: () => void;
+  onOpenProfile: () => void;
 }
 
 export function HeroOverview({
@@ -19,6 +20,7 @@ export function HeroOverview({
   onSelectLanguage,
   onStartVoiceQuest,
   onBrowseMissions,
+  onOpenProfile,
 }: HeroOverviewProps) {
   const activeLang = LANGUAGES.find((l) => l.code === selectedLanguage) ?? LANGUAGES[0];
   const levelInfo = getCitizenLevel(citizen.xp);
@@ -29,17 +31,24 @@ export function HeroOverview({
         <div className="flex flex-col justify-between lg:col-span-7">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E4E7] pb-4">
-              <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                aria-label="Edit citizen name and location"
+                className="group flex min-h-[40px] items-center gap-3 rounded-lg pr-2 text-left transition-colors duration-150 ease-out hover:bg-[#F4F4F5] cursor-pointer"
+              >
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-white text-[#0F766E]">
                   <MapPin className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#18181B] truncate">{citizen.name}</p>
+                  <p className="text-sm font-semibold text-[#18181B] truncate group-hover:text-[#0F766E]">
+                    {citizen.name}
+                  </p>
                   <p className="text-xs text-[#52525B] truncate tabular-nums">
-                    {citizen.wardLabel} · {citizen.city} · Rank #{wardRank}
+                    {citizen.wardLabel} · {citizen.city} · Rank #{wardRank} · Edit profile
                   </p>
                 </div>
-              </div>
+              </button>
 
               <div className="flex items-center gap-1.5">
                 <Globe className="h-4 w-4 text-[#52525B]" strokeWidth={1.5} aria-hidden="true" />
