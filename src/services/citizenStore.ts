@@ -41,21 +41,46 @@ function sanitizeDailyHistory(history: CitizenProfile['dailyHistory']) {
   }));
 }
 
+function resolveAuthDisplayName(user: User): string {
+  const display = user.displayName?.trim();
+  if (display) return display;
+  const emailLocal = user.email?.split('@')[0]?.trim();
+  return emailLocal || '';
+}
+
 export async function ensureCitizenDocument(
   user: User,
-  seedProfile: CitizenProfile
+  seedProfile: CitizenProfile,
+  options?: { preserveCustomName?: boolean }
 ): Promise<void> {
   const path = `citizens/${user.uid}`;
   const ref = doc(db, 'citizens', user.uid);
+  const authDisplayName = resolveAuthDisplayName(user);
 
   try {
     const snap = await getDoc(ref);
-    if (snap.exists()) return;
+    if (snap.exists()) {
+      const existingData = snap.data();
+      const existingName = typeof existingData.name === 'string' ? existingData.name.trim() : '';
+      const isPlaceholderName =
+        !existingName ||
+        existingName === INITIAL_CITIZEN.name ||
+        existingName === 'Ananya Sharma';
+      const shouldSyncAuthName =
+        Boolean(authDisplayName) &&
+        existingName !== authDisplayName &&
+        (!options?.preserveCustomName || isPlaceholderName);
 
-    const initialName =
-      seedProfile.name && seedProfile.name !== INITIAL_CITIZEN.name
-        ? seedProfile.name
-        : user.displayName || INITIAL_CITIZEN.name;
+      if (shouldSyncAuthName) {
+        await updateDoc(ref, {
+          name: sanitizeText(authDisplayName, 'Citizen', 60),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return;
+    }
+
+    const initialName = authDisplayName || seedProfile.name || INITIAL_CITIZEN.name;
 
     await setDoc(ref, {
       uid: user.uid,

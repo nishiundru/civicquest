@@ -37,6 +37,7 @@ import {
 } from './types/civic';
 
 const STORAGE_KEY = 'civicquest_prototype_v1';
+const CUSTOM_NAME_KEY_PREFIX = 'civicquest_custom_name_';
 
 interface PersistedState {
   citizen: CitizenProfile;
@@ -178,8 +179,27 @@ export default function App() {
     let unsubSubmissions = () => {};
 
     async function connectCloudCitizen(user: User) {
+      let preserveCustomName = false;
       try {
-        await ensureCitizenDocument(user, stateRef.current.citizen);
+        preserveCustomName = localStorage.getItem(`${CUSTOM_NAME_KEY_PREFIX}${user.uid}`) === '1';
+      } catch {
+        preserveCustomName = false;
+      }
+
+      const authDisplayName =
+        user.displayName?.trim() || user.email?.split('@')[0]?.trim() || '';
+      if (!preserveCustomName && authDisplayName) {
+        setState((prev) => ({
+          ...prev,
+          citizen: {
+            ...prev.citizen,
+            name: authDisplayName,
+          },
+        }));
+      }
+
+      try {
+        await ensureCitizenDocument(user, stateRef.current.citizen, { preserveCustomName });
       } catch (err) {
         if (!cancelled) {
           setFirestoreError(err instanceof Error ? err : new Error(String(err)));
@@ -299,6 +319,17 @@ export default function App() {
     setAuthError(null);
     try {
       await signOut(auth);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setState({
+        citizen: INITIAL_CITIZEN,
+        missions: INITIAL_MISSIONS,
+        drives: INITIAL_DRIVES,
+        wards: INITIAL_WARDS,
+      });
     } catch {
       setAuthError('Could not sign out right now. Please try again.');
     } finally {
@@ -536,12 +567,30 @@ export default function App() {
     });
 
     if (authUser) {
+      try {
+        const authDisplayName =
+          authUser.displayName?.trim() || authUser.email?.split('@')[0]?.trim() || '';
+        if (updates.name.trim() && updates.name.trim() !== authDisplayName) {
+          localStorage.setItem(`${CUSTOM_NAME_KEY_PREFIX}${authUser.uid}`, '1');
+        } else {
+          localStorage.removeItem(`${CUSTOM_NAME_KEY_PREFIX}${authUser.uid}`);
+        }
+      } catch {
+        // Ignore storage errors
+      }
       void updateCitizenIdentityInFirestore(authUser.uid, updates).catch(handleCloudSyncError);
     }
   }
 
   function handleResetPrototype() {
     localStorage.removeItem(STORAGE_KEY);
+    if (authUser) {
+      try {
+        localStorage.removeItem(`${CUSTOM_NAME_KEY_PREFIX}${authUser.uid}`);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setState({
       citizen: INITIAL_CITIZEN,
       missions: INITIAL_MISSIONS,
