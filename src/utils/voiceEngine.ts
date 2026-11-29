@@ -255,6 +255,66 @@ export function interpretCivicSpeechLocal(
   };
 }
 
+export async function encodeAudioBlobToWav(blob: Blob): Promise<Blob> {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return blob;
+
+    const arrayBuffer = await blob.arrayBuffer();
+    const ctx = new AudioCtx();
+    try {
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      const targetRate = 16000;
+      const numSamples = Math.max(1, Math.floor(audioBuffer.duration * targetRate));
+      const offline = new OfflineAudioContext(1, numSamples, targetRate);
+      const source = offline.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(offline.destination);
+      source.start(0);
+      const rendered = await offline.startRendering();
+      const samples = rendered.getChannelData(0);
+
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+
+      const writeStr = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+
+      return new Blob([buffer], { type: 'audio/wav' });
+    } finally {
+      await ctx.close().catch(() => {});
+    }
+  } catch {
+    return blob;
+  }
+}
+
 export async function processVoiceTurnWithServer(params: {
   audioBlob?: Blob;
   text?: string;
@@ -271,8 +331,9 @@ export async function processVoiceTurnWithServer(params: {
   let mimeType: string | undefined;
 
   if (params.audioBlob && params.audioBlob.size > 0) {
-    mimeType = params.audioBlob.type || 'audio/webm';
-    audioBase64 = await blobToBase64(params.audioBlob);
+    const cleanBlob = await encodeAudioBlobToWav(params.audioBlob);
+    mimeType = cleanBlob.type || 'audio/wav';
+    audioBase64 = await blobToBase64(cleanBlob);
   }
 
   try {
@@ -306,7 +367,7 @@ export async function processVoiceTurnWithServer(params: {
 
     const contentType = response.headers.get('content-type') ?? '';
     if (!contentType.includes('application/json')) {
-      throw new Error('STATIC_HOST');
+      throw new Error('FALLBACK_LOCAL');
     }
 
     const data = (await response.json()) as {
@@ -319,10 +380,10 @@ export async function processVoiceTurnWithServer(params: {
     };
 
     if (!response.ok) {
-      if (response.status === 503) {
-        throw new Error('STATIC_HOST');
+      if (response.status === 503 || params.text?.trim()) {
+        throw new Error('FALLBACK_LOCAL');
       }
-      throw new Error(data.error || 'Voice request failed.');
+      throw new Error(data.error || 'Voice request could not be completed.');
     }
 
     const recommendedMission = params.missions.find((m) => m.id === data.recommendedMissionId);
@@ -338,11 +399,15 @@ export async function processVoiceTurnWithServer(params: {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : '';
-    if (message !== 'STATIC_HOST' && !message.includes('Failed to fetch')) {
+    const canFallbackLocally =
+      message === 'FALLBACK_LOCAL' ||
+      message.includes('Failed to fetch') ||
+      Boolean(params.text?.trim());
+
+    if (!canFallbackLocally) {
       throw err;
     }
 
-    // Static GitHub Pages fallback when /api/* is absent
     const fallbackUtterance = params.text?.trim() || langConfig.sampleCommands[0].spokenText;
     const localResult = interpretCivicSpeechLocal(
       fallbackUtterance,

@@ -12,7 +12,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'en-IN',
     nativeName: 'English',
     englishName: 'English (India)',
-    greeting: 'Namaste Ananya. Ready for today’s civic action in Indiranagar?',
+    greeting: 'Namaste. Ready for today’s civic action in Indiranagar?',
     voicePromptHint: 'Ask for a waste, water, or park mission — or report a completed civic action.',
     sampleCommands: [
       {
@@ -50,7 +50,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'hi-IN',
     nativeName: 'हिन्दी',
     englishName: 'Hindi',
-    greeting: 'नमस्ते अनन्या। आज इंदिरानगर में कौन-सा नागरिक मिशन पूरा करें?',
+    greeting: 'नमस्ते। आज इंदिरानगर में कौन-सा नागरिक मिशन पूरा करें?',
     voicePromptHint: 'बोलकर कचरा प्रबंधन, जल संरक्षण या पार्क सफाई का मिशन मांगें।',
     sampleCommands: [
       {
@@ -88,7 +88,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'ta-IN',
     nativeName: 'தமிழ்',
     englishName: 'Tamil',
-    greeting: 'வணக்கம் அனன்யா. இன்று உங்கள் பகுதியில் ஒரு குடிமைப் பணியைத் தொடங்கலாமா?',
+    greeting: 'வணக்கம். இன்று உங்கள் பகுதியில் ஒரு குடிமைப் பணியைத் தொடங்கலாமா?',
     voicePromptHint: 'குப்பை பிரிப்பு, நீர் சேமிப்பு அல்லது பூங்கா பராமரிப்பு பணியைப் பேசித் தேர்ந்தெடுக்கவும்.',
     sampleCommands: [
       {
@@ -126,7 +126,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'te-IN',
     nativeName: 'తెలుగు',
     englishName: 'Telugu',
-    greeting: 'నమస్తే అనన్య. ఈరోజు మీ కాలనీలో ఒక మంచి పౌర బాధ్యత మిషన్ చేద్దామా?',
+    greeting: 'నమస్తే. ఈరోజు మీ కాలనీలో ఒక మంచి పౌర బాధ్యత మిషన్ చేద్దామా?',
     voicePromptHint: 'చెత్త వేరుచేయడం, నీటి పొదుపు లేదా పార్కు శుభ్రత మిషన్ గురించి అడగండి.',
     sampleCommands: [
       {
@@ -164,7 +164,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'kn-IN',
     nativeName: 'ಕನ್ನಡ',
     englishName: 'Kannada',
-    greeting: 'ನಮಸ್ಕಾರ ಅನನ್ಯ. ಇಂದು ಇಂದಿರಾನಗರದಲ್ಲಿ ಯಾವ ನಾಗರಿಕ ಸೇವಾ ಮಿಷನ್ ಮಾಡೋಣ?',
+    greeting: 'ನಮಸ್ಕಾರ. ಇಂದು ಇಂದಿರಾನಗರದಲ್ಲಿ ಯಾವ ನಾಗರಿಕ ಸೇವಾ ಮಿಷನ್ ಮಾಡೋಣ?',
     voicePromptHint: 'ಕಸ ವಿಂಗಡಣೆ, ನೀರು ಉಳಿತಾಯ ಅಥವಾ ಉದ್ಯಾನವನ ಸ್ವಚ್ಛತೆ ಮಿಷನ್ ಕೇಳಿ.',
     sampleCommands: [
       {
@@ -202,7 +202,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'bn-IN',
     nativeName: 'বাংলা',
     englishName: 'Bengali',
-    greeting: 'নমস্কার অনন্যা। আজ আপনার পাড়ায় কোন নাগরিক মিশন শুরু করবেন?',
+    greeting: 'নমস্কার। আজ আপনার পাড়ায় কোন নাগরিক মিশন শুরু করবেন?',
     voicePromptHint: 'বর্জ্য পৃথকীকরণ, জল সংরক্ষণ বা পার্ক পরিষ্কারের মিশন বলুন।',
     sampleCommands: [
       {
@@ -240,7 +240,7 @@ export const LANGUAGES: LanguageOption[] = [
     code: 'mr-IN',
     nativeName: 'मराठी',
     englishName: 'Marathi',
-    greeting: 'नमस्कार अनन्या. आज तुमच्या परिसरात कोणते नागरी मिशन पूर्ण करायचे?',
+    greeting: 'नमस्कार. आज तुमच्या परिसरात कोणते नागरी मिशन पूर्ण करायचे?',
     voicePromptHint: 'ओला-सुका कचरा, पाणी बचत किंवा उद्यान स्वच्छता मिशन बोलून निवडा.',
     sampleCommands: [
       {
@@ -630,7 +630,7 @@ export const BADGE_CATALOG: BadgeItem[] = [
 ];
 
 export const INITIAL_CITIZEN: CitizenProfile = {
-  name: 'Ananya Sharma',
+  name: 'Ward 14 Citizen',
   wardId: 'ward-indiranagar',
   wardLabel: 'Indiranagar Ward 14',
   city: 'Bengaluru',

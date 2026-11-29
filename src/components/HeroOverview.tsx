@@ -1,4 +1,4 @@
-import { ArrowRight, Globe, Mic } from 'lucide-react';
+import { ArrowRight, Globe, MapPin, Mic } from 'lucide-react';
 import { CIVIC_IMAGES } from '../data/assets';
 import { LANGUAGES, getCitizenLevel } from '../data/civicData';
 import { CitizenProfile, LanguageCode } from '../types/civic';
@@ -30,12 +30,9 @@ export function HeroOverview({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E4E7] pb-4">
               <div className="flex items-center gap-3">
-                <img
-                  src={CIVIC_IMAGES.avatar}
-                  alt={citizen.name}
-                  referrerPolicy="no-referrer"
-                  className="h-10 w-10 rounded-full object-cover border border-[#E4E4E7]"
-                />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-white text-[#0F766E]">
+                  <MapPin className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#18181B] truncate">{citizen.name}</p>
                   <p className="text-xs text-[#52525B] truncate tabular-nums">

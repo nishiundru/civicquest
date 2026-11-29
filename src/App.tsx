@@ -43,8 +43,14 @@ function loadInitialState(): PersistedState {
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    const loadedCitizen = parsed.citizen ?? INITIAL_CITIZEN;
+    const cleanedCitizen =
+      loadedCitizen.name === 'Ananya Sharma'
+        ? { ...loadedCitizen, name: INITIAL_CITIZEN.name }
+        : loadedCitizen;
+
     return {
-      citizen: parsed.citizen ?? INITIAL_CITIZEN,
+      citizen: cleanedCitizen,
       missions: parsed.missions ?? INITIAL_MISSIONS,
       drives: parsed.drives ?? INITIAL_DRIVES,
       wards: parsed.wards ?? INITIAL_WARDS,

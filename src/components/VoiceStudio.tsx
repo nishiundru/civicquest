@@ -10,6 +10,7 @@ import {
 import {
   fetchServerTtsAudio,
   isMediaRecorderSupported,
+  isSpeechRecognitionSupported,
   playWavBase64Audio,
   processVoiceTurnWithServer,
   speakBrowserFallback,
@@ -32,6 +33,19 @@ interface ExtendedTranscriptEntry extends VoiceTranscriptEntry {
   audioWavBase64?: string | null;
 }
 
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: (ev: {
+    results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+  }) => void;
+  onerror: () => void;
+  onend: () => void;
+  start: () => void;
+  stop: () => void;
+}
+
 export function VoiceStudio({
   citizen,
   selectedLanguage,
@@ -45,6 +59,7 @@ export function VoiceStudio({
 
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
   const [audioLevels, setAudioLevels] = useState<number[]>([20, 20, 20, 20, 20]);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechOutputEnabled, setSpeechOutputEnabled] = useState(true);
@@ -61,6 +76,9 @@ export function VoiceStudio({
     },
   ]);
 
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const browserSttRef = useRef<string>('');
+  const isFinishingRef = useRef<boolean>(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -114,6 +132,13 @@ export function VoiceStudio({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore
+    }
+    recognitionRef.current = null;
+
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
@@ -216,54 +241,95 @@ export function VoiceStudio({
     }
   }
 
+  function finishRecordingAndSubmit() {
+    if (isFinishingRef.current) return;
+    isFinishingRef.current = true;
+    setIsRecording(false);
+    const capturedBrowserText = browserSttRef.current.trim();
+    setInterimTranscript('');
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        cleanupRecordingHardware();
+        if (blob.size > 0 || capturedBrowserText) {
+          void submitVoiceOrText({
+            audioBlob: blob.size > 0 ? blob : undefined,
+            text: capturedBrowserText || undefined,
+          });
+        } else {
+          setStatusError('No speech detected. Hold or speak clearly and try again.');
+        }
+      };
+      recorder.stop();
+    } else {
+      cleanupRecordingHardware();
+      if (capturedBrowserText) {
+        void submitVoiceOrText({ text: capturedBrowserText });
+      }
+    }
+  }
+
   async function handleToggleMicrophone() {
     if (isProcessing) return;
 
     if (isRecording) {
-      setIsRecording(false);
-      const recorder = mediaRecorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        recorder.onstop = () => {
-          const blob = new Blob(chunksRef.current, {
-            type: recorder.mimeType || 'audio/webm',
-          });
-          cleanupRecordingHardware();
-          if (blob.size > 0) {
-            void submitVoiceOrText({ audioBlob: blob });
-          } else {
-            setStatusError('No audio captured. Hold or speak clearly and try again.');
-          }
-        };
-        recorder.stop();
-      } else {
-        cleanupRecordingHardware();
-      }
+      finishRecordingAndSubmit();
       return;
     }
 
     stopAllVoicePlayback();
     setIsSpeaking(false);
     setStatusError(null);
+    isFinishingRef.current = false;
+    browserSttRef.current = '';
+    setInterimTranscript('');
 
-    if (!isMediaRecorderSupported()) {
+    const hasMediaRecorder = isMediaRecorderSupported();
+    const hasSpeechRec = isSpeechRecognitionSupported();
+
+    if (!hasMediaRecorder && !hasSpeechRec) {
       setStatusError(
-        'Microphone capture is not available in this browser. Select a prompt or type below.'
+        'Microphone capture is unavailable in this browser. Select a prompt or type below.'
       );
       return;
     }
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    let stream: MediaStream | null = null;
+    if (hasMediaRecorder) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        stream = null;
+      }
+    }
+
+    if (!stream && !hasSpeechRec) {
+      setStatusError(
+        'Microphone permission was denied. Allow mic access in your browser bar or use a prompt below.'
+      );
+      return;
+    }
+
+    setIsRecording(true);
+
+    if (stream) {
       mediaStreamRef.current = stream;
       chunksRef.current = [];
 
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-      recorder.start();
-      mediaRecorderRef.current = recorder;
-      setIsRecording(true);
+      try {
+        const recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+        recorder.start(250);
+        mediaRecorderRef.current = recorder;
+      } catch {
+        // Continue with SpeechRecognition / audio visualizer
+      }
 
       try {
         const AudioCtx =
@@ -289,10 +355,46 @@ export function VoiceStudio({
       } catch {
         // Ignore visualizer failure
       }
-    } catch {
-      setStatusError(
-        'Microphone permission was denied. Allow mic access in your browser bar or use a prompt below.'
-      );
+    }
+
+    if (hasSpeechRec) {
+      try {
+        const w = window as unknown as Record<string, new () => BrowserSpeechRecognition>;
+        const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+        const recognition = new SpeechRec();
+        recognition.lang = selectedLanguage;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+
+        recognition.onresult = (event) => {
+          let combined = '';
+          let isFinal = false;
+          for (let i = 0; i < event.results.length; i++) {
+            combined += event.results[i]?.[0]?.transcript ?? '';
+            if (event.results[i]?.isFinal) {
+              isFinal = true;
+            }
+          }
+          browserSttRef.current = combined;
+          setInterimTranscript(combined);
+          if (isFinal && combined.trim()) {
+            finishRecordingAndSubmit();
+          }
+        };
+
+        recognition.onerror = () => {
+          recognitionRef.current = null;
+        };
+
+        recognition.onend = () => {
+          recognitionRef.current = null;
+        };
+
+        recognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        // MediaRecorder continues cleanly
+      }
     }
   }
 
@@ -331,7 +433,11 @@ export function VoiceStudio({
               }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-3 py-2 text-xs font-semibold text-[#18181B] transition-colors duration-150 ease-out hover:bg-[#F4F4F5] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Square className="h-3.5 w-3.5 fill-current text-[#0F766E]" strokeWidth={1.5} aria-hidden="true" />
+              <Square
+                className="h-3.5 w-3.5 fill-current text-[#0F766E]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
               <span>Stop Audio</span>
             </button>
           )}
@@ -421,11 +527,15 @@ export function VoiceStudio({
 
               <p className="mt-3 text-sm font-semibold text-[#18181B]">
                 {isProcessing
-                  ? `Transcribing and matching mission in ${activeLang.nativeName}...`
+                  ? `Processing speech in ${activeLang.nativeName}...`
                   : isRecording
-                    ? `Recording in ${activeLang.nativeName} — tap stop when finished`
+                    ? `Listening in ${activeLang.nativeName} — tap stop when done`
                     : `Tap microphone to speak (${activeLang.nativeName})`}
               </p>
+
+              {interimTranscript && (
+                <p className="mt-2 text-xs text-[#0F766E]">“{interimTranscript}”</p>
+              )}
 
               {isRecording && (
                 <div

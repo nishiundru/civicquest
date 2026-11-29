@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import type { GenerateContentParameters, GenerateContentResponse } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +25,33 @@ function createGeminiClient(apiVersion?: string): GoogleGenAI | null {
       },
     },
   });
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  params: Omit<GenerateContentParameters, 'model'>
+): Promise<GenerateContentResponse> {
+  const models = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  let lastError: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model,
+      });
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE');
+      if (!isTransient) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastError;
 }
 
 async function generateNaturalTtsWav(text: string): Promise<string | null> {
@@ -64,6 +93,7 @@ async function generateNaturalTtsWav(text: string): Promise<string | null> {
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -125,8 +155,9 @@ async function startServer() {
         { text: string } | { inlineData: { mimeType: string; data: string } }
       > = [];
 
-      if (audioBase64 && audioBase64.length > 0) {
-        const cleanMime = (mimeType || 'audio/webm').split(';')[0].trim();
+      const hasAudio = Boolean(audioBase64 && audioBase64.length > 0);
+      if (hasAudio && audioBase64) {
+        const cleanMime = (mimeType || 'audio/wav').split(';')[0].trim();
         promptParts.push({
           inlineData: {
             mimeType: cleanMime,
@@ -135,15 +166,17 @@ async function startServer() {
         });
       }
 
-      const citizenInputInstruction =
-        audioBase64 && audioBase64.length > 0
-          ? `Listen to the attached citizen audio recording (expected language: ${languageName} / ${language}). Transcribe exactly what the citizen spoke into "transcript" (or set "transcript" to "EMPTY" if the audio is silent or unintelligible). Then respond to what they asked.`
-          : `Citizen typed message: "${(text ?? '').trim()}". Set "transcript" to that exact message.`;
-
-      if (!audioBase64 && !(text ?? '').trim()) {
+      const trimmedText = (text ?? '').trim();
+      if (!hasAudio && !trimmedText) {
         res.status(400).json({ error: 'Please record audio or enter a message.' });
         return;
       }
+
+      const citizenInputInstruction = hasAudio
+        ? `Listen carefully to the attached audio recording (expected language: ${languageName} / ${language}).${
+            trimmedText ? ` Hint from browser speech capture: "${trimmedText}".` : ''
+          } Transcribe verbatim what the citizen spoke into "transcript" (or set "transcript" to "EMPTY" only if there is zero audible speech). Then respond naturally to what they asked.`
+        : `Citizen typed message: "${trimmedText}". Set "transcript" to that exact message.`;
 
       promptParts.push({
         text: `${citizenInputInstruction}
@@ -158,8 +191,7 @@ ${missionListSummary}
 Respond concisely in ${languageName} (${language}) in 1-2 practical sentences. Recommend the single best matching mission ID when appropriate (prefer uncompleted missions unless they are reporting a completed action), or answer their rank/streak question using the exact numbers above.`,
       });
 
-      const guideRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const guideRes = await generateWithFallback(ai, {
         contents: { parts: promptParts },
         config: {
           systemInstruction:
@@ -200,7 +232,7 @@ Respond concisely in ${languageName} (${language}) in 1-2 practical sentences. R
         isCompletionReport?: boolean;
       };
 
-      const spokenTranscript = (parsed.transcript ?? text ?? '').trim();
+      const spokenTranscript = (parsed.transcript ?? trimmedText).trim();
       if (!spokenTranscript || spokenTranscript.toUpperCase() === 'EMPTY') {
         res.status(400).json({
           error: 'No speech detected in the recording. Please speak clearly and try again.',
@@ -213,7 +245,6 @@ Respond concisely in ${languageName} (${language}) in 1-2 practical sentences. R
         'Thank you. Choose a mission from the list below to log your civic action.';
 
       const validMission = missions.find((m) => m.id === parsed.recommendedMissionId);
-
       const audioWavBase64 = includeAudio ? await generateNaturalTtsWav(replyText) : null;
 
       res.json({
@@ -224,9 +255,9 @@ Respond concisely in ${languageName} (${language}) in 1-2 practical sentences. R
         audioWavBase64,
       });
     } catch (err) {
-      console.error('Error in /api/voice-turn:', err);
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to process voice request right now.',
+      console.error('Error in /api/voice-turn:', err instanceof Error ? err.message : String(err));
+      res.status(503).json({
+        error: 'Voice service is temporarily busy. Please try again in a moment.',
       });
     }
   });
@@ -282,8 +313,7 @@ Citizen note: "${note}"
 Verify whether the submitted photo and note plausibly document the civic action.`,
       });
 
-      const verifyRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const verifyRes = await generateWithFallback(ai, {
         contents: { parts },
         config: {
           responseMimeType: 'application/json',
@@ -316,18 +346,37 @@ Verify whether the submitted photo and note plausibly document the civic action.
             : ['Photo inspected', `Note aligned with ${missionTitle}`, `Linked to ${wardLabel}`],
         summary: parsed.summary || 'Civic action verified.',
       });
-    } catch (err) {
-      console.error('Error in /api/verify-evidence:', err);
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Verification failed.',
+    } catch {
+      res.status(503).json({
+        error: 'Verification service temporarily busy.',
       });
     }
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    process.env.DISABLE_HMR = process.env.DISABLE_HMR || 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'disable-hmr-ws-client',
+          enforce: 'post',
+          transform(code, id) {
+            if (id.includes('vite/dist/client/client.mjs')) {
+              return code.replace(
+                'transport.connect(createHMRHandler(handleMessage));',
+                '/* HMR WebSocket disabled in preview */'
+              );
+            }
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -339,7 +388,7 @@ Verify whether the submitted photo and note plausibly document the civic action.
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`CivicQuest server running at http://localhost:${PORT}`);
   });
 }
