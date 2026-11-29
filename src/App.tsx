@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { LogIn, MapPin } from 'lucide-react';
 import { EvidenceModal } from './components/EvidenceModal';
-import { HeroOverview } from './components/HeroOverview';
 import { ImpactAndBadges } from './components/ImpactAndBadges';
 import { MissionBoard } from './components/MissionBoard';
 import { NeighbourhoodHub } from './components/NeighbourhoodHub';
@@ -13,6 +13,7 @@ import {
   INITIAL_DRIVES,
   INITIAL_MISSIONS,
   INITIAL_WARDS,
+  getCitizenLevel,
 } from './data/civicData';
 import { auth, googleProvider } from './firebase';
 import {
@@ -138,8 +139,7 @@ function formatAuthError(err: unknown): string {
 
 export default function App() {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
-  const [activeSection, setActiveSection] = useState<ActiveSection>('voice');
-  const [isProfileView, setIsProfileView] = useState(false);
+  const [activePage, setActivePage] = useState<ActiveSection>('voice');
   const [activeEvidenceMission, setActiveEvidenceMission] = useState<Mission | null>(null);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -266,30 +266,6 @@ export default function App() {
     };
   }, [authReady, authUser]);
 
-  useEffect(() => {
-    if (isProfileView) return;
-
-    const sectionIds: ActiveSection[] = ['voice', 'missions', 'neighbourhoods', 'impact'];
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (visible?.target?.id) {
-          setActiveSection(visible.target.id as ActiveSection);
-        }
-      },
-      { rootMargin: '-20% 0px -55% 0px', threshold: [0.1, 0.4] }
-    );
-
-    sectionIds.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) observer.observe(el);
-    });
-
-    return () => observer.disconnect();
-  }, [isProfileView]);
-
   const wardRank = useMemo(() => {
     const sorted = [...state.wards].sort((a, b) => b.weeklyXp - a.weeklyXp);
     const idx = sorted.findIndex((w) => w.id === state.citizen.wardId);
@@ -338,39 +314,19 @@ export default function App() {
   }
 
   function handleNavigate(section: ActiveSection) {
-    if (section === 'profile') {
-      setIsProfileView(true);
-      setActiveSection('profile');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-
-    const wasProfile = isProfileView;
-    setIsProfileView(false);
-    setActiveSection(section);
-
-    if (wasProfile) {
-      window.setTimeout(() => {
-        const target = document.getElementById(section);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    } else {
-      const target = document.getElementById(section);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    setActivePage(section);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   function handleGoHome() {
-    setIsProfileView(false);
-    setActiveSection('voice');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    handleNavigate('voice');
   }
 
   function handleStartVoiceQuest() {
     handleNavigate('voice');
     window.setTimeout(() => {
       document.getElementById('voice-mic-button')?.focus({ preventScroll: true });
-    }, 350);
+    }, 80);
   }
 
   function handleSelectLanguage(lang: LanguageCode) {
@@ -612,16 +568,58 @@ export default function App() {
       }
     : null;
 
+  const levelInfo = getCitizenLevel(state.citizen.xp);
+
   return (
     <div className="min-h-screen bg-[#FAFAF9] text-[#18181B]">
       <TopBar
-        activeSection={isProfileView ? 'profile' : activeSection}
+        activeSection={activePage}
         onNavigate={handleNavigate}
         onGoHome={handleGoHome}
         onStartVoiceQuest={handleStartVoiceQuest}
       />
 
-      {authError && !isProfileView && (
+      {activePage !== 'profile' && (
+        <div className="border-b border-[#E4E4E7] bg-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+            <button
+              type="button"
+              onClick={() => handleNavigate('profile')}
+              className="group flex min-w-0 items-center gap-2.5 text-left cursor-pointer"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-[#FAFAF9] text-[#0F766E]">
+                <MapPin className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+              </span>
+              <span className="truncate text-xs font-semibold text-[#18181B] group-hover:text-[#0F766E]">
+                {state.citizen.name}
+              </span>
+              <span className="hidden sm:inline truncate text-xs text-[#52525B] tabular-nums">
+                · {state.citizen.wardLabel}, {state.citizen.city} · Rank #{wardRank}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="font-mono text-xs text-[#52525B] tabular-nums">
+                Lv.{levelInfo.level} · {state.citizen.xp.toLocaleString()} XP ·{' '}
+                {state.citizen.streakDays}d streak
+              </span>
+              {!authUser && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleSignIn()}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAF9] px-2.5 py-1 text-xs font-semibold text-[#18181B] transition-colors duration-150 ease-out hover:bg-[#F4F4F5] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-[#0F766E]" strokeWidth={1.5} aria-hidden="true" />
+                  <span>{authBusy ? 'Signing in...' : 'Sign in'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {authError && activePage !== 'profile' && (
         <div
           role="alert"
           className="mx-auto mt-4 flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
@@ -632,8 +630,43 @@ export default function App() {
         </div>
       )}
 
-      {isProfileView ? (
-        <main>
+      <main>
+        {activePage === 'voice' && (
+          <VoiceStudio
+            citizen={state.citizen}
+            selectedLanguage={state.citizen.preferredLanguage}
+            missions={state.missions}
+            wardRank={wardRank}
+            onSelectLanguage={handleSelectLanguage}
+            onOpenMission={(mission) => setActiveEvidenceMission(mission)}
+            onRecordVoiceQuery={handleRecordVoiceQuery}
+          />
+        )}
+
+        {activePage === 'missions' && (
+          <MissionBoard
+            missions={state.missions}
+            completedMissionIds={state.citizen.completedMissionIds}
+            selectedLanguage={state.citizen.preferredLanguage}
+            wardLabel={state.citizen.wardLabel}
+            onSelectMission={(mission) => setActiveEvidenceMission(mission)}
+          />
+        )}
+
+        {activePage === 'neighbourhoods' && (
+          <NeighbourhoodHub
+            drives={state.drives}
+            wards={state.wards}
+            onToggleJoinDrive={handleToggleJoinDrive}
+            onContributeDrive={handleContributeDrive}
+          />
+        )}
+
+        {activePage === 'impact' && (
+          <ImpactAndBadges citizen={state.citizen} onResetPrototype={handleResetPrototype} />
+        )}
+
+        {activePage === 'profile' && (
           <ProfilePage
             citizen={state.citizen}
             wards={state.wards}
@@ -647,49 +680,8 @@ export default function App() {
             onBackToDashboard={handleGoHome}
             onResetPrototype={handleResetPrototype}
           />
-        </main>
-      ) : (
-        <main>
-          <HeroOverview
-            citizen={state.citizen}
-            selectedLanguage={state.citizen.preferredLanguage}
-            wardRank={wardRank}
-            isSignedIn={Boolean(authUser)}
-            isAuthBusy={authBusy}
-            onSelectLanguage={handleSelectLanguage}
-            onStartVoiceQuest={handleStartVoiceQuest}
-            onBrowseMissions={() => handleNavigate('missions')}
-            onOpenProfile={() => handleNavigate('profile')}
-            onSignIn={() => void handleSignIn()}
-          />
-
-          <VoiceStudio
-            citizen={state.citizen}
-            selectedLanguage={state.citizen.preferredLanguage}
-            missions={state.missions}
-            wardRank={wardRank}
-            onSelectLanguage={handleSelectLanguage}
-            onOpenMission={(mission) => setActiveEvidenceMission(mission)}
-            onRecordVoiceQuery={handleRecordVoiceQuery}
-          />
-
-          <MissionBoard
-            missions={state.missions}
-            completedMissionIds={state.citizen.completedMissionIds}
-            selectedLanguage={state.citizen.preferredLanguage}
-            onSelectMission={(mission) => setActiveEvidenceMission(mission)}
-          />
-
-          <NeighbourhoodHub
-            drives={state.drives}
-            wards={state.wards}
-            onToggleJoinDrive={handleToggleJoinDrive}
-            onContributeDrive={handleContributeDrive}
-          />
-
-          <ImpactAndBadges citizen={state.citizen} onResetPrototype={handleResetPrototype} />
-        </main>
-      )}
+        )}
+      </main>
 
       {activeEvidenceMission && (
         <EvidenceModal

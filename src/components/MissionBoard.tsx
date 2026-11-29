@@ -7,6 +7,7 @@ interface MissionBoardProps {
   missions: Mission[];
   completedMissionIds: string[];
   selectedLanguage: LanguageCode;
+  wardLabel?: string;
   onSelectMission: (mission: Mission) => void;
 }
 
@@ -22,6 +23,7 @@ export function MissionBoard({
   missions,
   completedMissionIds,
   selectedLanguage,
+  wardLabel,
   onSelectMission,
 }: MissionBoardProps) {
   const [categoryFilter, setCategoryFilter] = useState<MissionCategory | 'all'>('all');
@@ -45,18 +47,18 @@ export function MissionBoard({
   return (
     <section
       id="missions"
-      className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
+      className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-8 lg:pb-12"
       aria-labelledby="missions-heading"
     >
       <div className="flex flex-col gap-4 border-b border-[#E4E4E7] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2
+          <h1
             id="missions-heading"
-            className="font-display text-2xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-3xl"
+            className="font-display text-3xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-4xl"
           >
-            Indiranagar Missions
-          </h2>
-          <p className="mt-1 text-sm text-[#52525B]">
+            {wardLabel ? `${wardLabel} Missions` : 'Neighbourhood Missions'}
+          </h1>
+          <p className="mt-1.5 text-sm text-[#52525B]">
             Select an action around your block and upload photo proof to verify ward impact.
           </p>
         </div>

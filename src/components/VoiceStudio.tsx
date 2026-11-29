@@ -100,7 +100,7 @@ export function VoiceStudio({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void checkServerVoiceSupport();
@@ -137,7 +137,10 @@ export function VoiceStudio({
   }, [selectedLanguage, activeLang.greeting, activeLang.nativeName]);
 
   useEffect(() => {
-    transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const el = transcriptContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [transcript]);
 
   useEffect(() => {
@@ -552,18 +555,18 @@ export function VoiceStudio({
   return (
     <section
       id="voice"
-      className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
+      className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-8 lg:pb-12"
       aria-labelledby="voice-studio-heading"
     >
       <div className="flex flex-col gap-4 border-b border-[#E4E4E7] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2
+          <h1
             id="voice-studio-heading"
-            className="font-display text-2xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-3xl"
+            className="font-display text-3xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-4xl"
           >
             Voice Desk
-          </h2>
-          <p className="mt-1 text-sm text-[#52525B]">{activeLang.voicePromptHint}</p>
+          </h1>
+          <p className="mt-1.5 text-sm text-[#52525B]">{activeLang.voicePromptHint}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -781,7 +784,10 @@ export function VoiceStudio({
             </button>
           </div>
 
-          <div className="mt-4 flex max-h-[440px] flex-1 flex-col gap-4 overflow-y-auto pr-1">
+          <div
+            ref={transcriptContainerRef}
+            className="mt-4 flex max-h-[440px] flex-1 flex-col gap-4 overflow-y-auto pr-1"
+          >
             {transcript.map((entry) => {
               const matchedMission = entry.recommendedMissionId
                 ? missions.find((m) => m.id === entry.recommendedMissionId)
@@ -848,7 +854,6 @@ export function VoiceStudio({
                 </div>
               );
             })}
-            <div ref={transcriptEndRef} />
           </div>
         </div>
       </div>

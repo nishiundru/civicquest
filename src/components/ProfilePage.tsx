@@ -150,7 +150,7 @@ export function ProfilePage({
   return (
     <section
       aria-labelledby="profile-page-heading"
-      className="mx-auto max-w-7xl px-4 py-10 pb-24 sm:px-6 lg:px-8 lg:py-14"
+      className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-8 lg:pb-12"
     >
       <div className="flex flex-col gap-4 border-b border-[#E4E4E7] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -160,7 +160,7 @@ export function ProfilePage({
             className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#0F766E] transition-colors duration-150 ease-out hover:text-[#115E59] cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-            <span>Back to Dashboard</span>
+            <span>Back to Voice Desk</span>
           </button>
           <h1
             id="profile-page-heading"

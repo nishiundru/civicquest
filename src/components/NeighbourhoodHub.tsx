@@ -19,17 +19,17 @@ export function NeighbourhoodHub({
   return (
     <section
       id="neighbourhoods"
-      className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
+      className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6 sm:pt-10 lg:px-8 lg:pb-12"
       aria-labelledby="neighbourhoods-heading"
     >
       <div className="border-b border-[#E4E4E7] pb-5">
-        <h2
+        <h1
           id="neighbourhoods-heading"
-          className="font-display text-2xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-3xl"
+          className="font-display text-3xl font-bold tracking-[-0.025em] text-[#18181B] sm:text-4xl"
         >
           Ward Drives & Standings
-        </h2>
-        <p className="mt-1 max-w-2xl text-sm text-[#52525B]">
+        </h1>
+        <p className="mt-1.5 max-w-2xl text-sm text-[#52525B]">
           Join street-level drives and track how participating wards compare each week.
         </p>
       </div>
