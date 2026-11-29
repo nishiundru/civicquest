@@ -1,4 +1,5 @@
 import { EvidenceSubmission, Mission } from '../types/civic';
+import { checkServerVoiceSupport } from './voiceEngine';
 
 export interface VerificationPreview {
   passed: boolean;
@@ -46,6 +47,10 @@ export async function verifyEvidenceWithServer(params: {
     Boolean(params.photoDataUrl),
     params.wardName
   );
+
+  if (!(await checkServerVoiceSupport())) {
+    return { verified: fallback.passed, steps: fallback.steps, summary: fallback.summary };
+  }
 
   try {
     let photoBase64: string | undefined;

@@ -315,6 +315,50 @@ export async function encodeAudioBlobToWav(blob: Blob): Promise<Blob> {
   }
 }
 
+let cachedServerVoiceSupport: boolean | null =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io') ? false : null;
+let pendingServerCheck: Promise<boolean> | null = null;
+
+export function getCachedServerVoiceSupport(): boolean | null {
+  return cachedServerVoiceSupport;
+}
+
+export async function checkServerVoiceSupport(): Promise<boolean> {
+  if (cachedServerVoiceSupport !== null) {
+    return cachedServerVoiceSupport;
+  }
+  if (pendingServerCheck) {
+    return pendingServerCheck;
+  }
+
+  pendingServerCheck = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 2500);
+    try {
+      const response = await fetch('./api/health', {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!response.ok || !contentType.includes('application/json')) {
+        cachedServerVoiceSupport = false;
+        return false;
+      }
+      const data = (await response.json()) as { ok?: boolean; geminiConfigured?: boolean };
+      cachedServerVoiceSupport = Boolean(data.ok && data.geminiConfigured);
+      return cachedServerVoiceSupport;
+    } catch {
+      cachedServerVoiceSupport = false;
+      return false;
+    } finally {
+      window.clearTimeout(timer);
+      pendingServerCheck = null;
+    }
+  })();
+
+  return pendingServerCheck;
+}
+
 export async function processVoiceTurnWithServer(params: {
   audioBlob?: Blob;
   text?: string;
@@ -326,105 +370,118 @@ export async function processVoiceTurnWithServer(params: {
   explicitHint?: MissionCategory | 'status';
 }): Promise<VoiceIntentResult> {
   const langConfig = LANGUAGES.find((l) => l.code === params.language) ?? LANGUAGES[0];
+  const serverAvailable = await checkServerVoiceSupport();
 
-  let audioBase64: string | undefined;
-  let mimeType: string | undefined;
+  if (serverAvailable) {
+    let audioBase64: string | undefined;
+    let mimeType: string | undefined;
 
-  if (params.audioBlob && params.audioBlob.size > 0) {
-    const cleanBlob = await encodeAudioBlobToWav(params.audioBlob);
-    mimeType = cleanBlob.type || 'audio/wav';
-    audioBase64 = await blobToBase64(cleanBlob);
-  }
-
-  try {
-    const response = await fetch('./api/voice-turn', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        audioBase64,
-        mimeType,
-        text: params.text,
-        language: params.language,
-        languageName: langConfig.englishName,
-        includeAudio: params.includeAudio,
-        citizenSummary: {
-          name: params.citizen.name,
-          wardLabel: params.citizen.wardLabel,
-          xp: params.citizen.xp,
-          streakDays: params.citizen.streakDays,
-          wardRank: params.wardRank,
-          completedMissionIds: params.citizen.completedMissionIds,
-        },
-        missions: params.missions.map((m) => ({
-          id: m.id,
-          title: m.title,
-          category: m.category,
-          xpReward: m.xpReward,
-          durationMinutes: m.durationMinutes,
-        })),
-      }),
-    });
-
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) {
-      throw new Error('FALLBACK_LOCAL');
+    if (params.audioBlob && params.audioBlob.size > 0) {
+      const cleanBlob = await encodeAudioBlobToWav(params.audioBlob);
+      mimeType = cleanBlob.type || 'audio/wav';
+      audioBase64 = await blobToBase64(cleanBlob);
     }
 
-    const data = (await response.json()) as {
-      error?: string;
-      transcript?: string;
-      replyText?: string;
-      recommendedMissionId?: string;
-      isCompletionReport?: boolean;
-      audioWavBase64?: string | null;
-    };
+    try {
+      const response = await fetch('./api/voice-turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64,
+          mimeType,
+          text: params.text,
+          language: params.language,
+          languageName: langConfig.englishName,
+          includeAudio: params.includeAudio,
+          citizenSummary: {
+            name: params.citizen.name,
+            wardLabel: params.citizen.wardLabel,
+            xp: params.citizen.xp,
+            streakDays: params.citizen.streakDays,
+            wardRank: params.wardRank,
+            completedMissionIds: params.citizen.completedMissionIds,
+          },
+          missions: params.missions.map((m) => ({
+            id: m.id,
+            title: m.title,
+            category: m.category,
+            xpReward: m.xpReward,
+            durationMinutes: m.durationMinutes,
+          })),
+        }),
+      });
 
-    if (!response.ok) {
-      if (response.status === 503 || params.text?.trim()) {
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
         throw new Error('FALLBACK_LOCAL');
       }
-      throw new Error(data.error || 'Voice request could not be completed.');
+
+      const data = (await response.json()) as {
+        error?: string;
+        transcript?: string;
+        replyText?: string;
+        recommendedMissionId?: string;
+        isCompletionReport?: boolean;
+        audioWavBase64?: string | null;
+      };
+
+      if (!response.ok) {
+        if ((response.status === 503 || response.status >= 500) && params.text?.trim()) {
+          throw new Error('FALLBACK_LOCAL');
+        }
+        throw new Error(data.error || 'Voice request could not be completed.');
+      }
+
+      const recommendedMission = params.missions.find((m) => m.id === data.recommendedMissionId);
+      const replyText = data.replyText ?? langConfig.replyTemplates.fallback;
+
+      return {
+        transcript: data.transcript ?? params.text,
+        replyText,
+        englishSpokenText: replyText,
+        recommendedMission,
+        isCompletionReport: data.isCompletionReport,
+        audioWavBase64: data.audioWavBase64,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      const hasCapturedText = Boolean(params.text?.trim());
+      const canFallbackLocally =
+        hasCapturedText && (message === 'FALLBACK_LOCAL' || message.includes('Failed to fetch'));
+
+      if (!canFallbackLocally) {
+        throw err instanceof Error
+          ? err
+          : new Error('Unable to transcribe speech right now. Please try again.');
+      }
     }
-
-    const recommendedMission = params.missions.find((m) => m.id === data.recommendedMissionId);
-    const replyText = data.replyText ?? langConfig.replyTemplates.fallback;
-
-    return {
-      transcript: data.transcript ?? params.text,
-      replyText,
-      englishSpokenText: replyText,
-      recommendedMission,
-      isCompletionReport: data.isCompletionReport,
-      audioWavBase64: data.audioWavBase64,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : '';
-    const canFallbackLocally =
-      message === 'FALLBACK_LOCAL' ||
-      message.includes('Failed to fetch') ||
-      Boolean(params.text?.trim());
-
-    if (!canFallbackLocally) {
-      throw err;
-    }
-
-    const fallbackUtterance = params.text?.trim() || langConfig.sampleCommands[0].spokenText;
-    const localResult = interpretCivicSpeechLocal(
-      fallbackUtterance,
-      params.language,
-      params.missions,
-      params.citizen,
-      params.wardRank,
-      params.explicitHint
-    );
-    return {
-      ...localResult,
-      transcript: fallbackUtterance,
-    };
   }
+
+  const cleanText = params.text?.trim();
+  if (!cleanText) {
+    throw new Error('No speech was captured. Tap the microphone and speak clearly, or type below.');
+  }
+
+  const localResult = interpretCivicSpeechLocal(
+    cleanText,
+    params.language,
+    params.missions,
+    params.citizen,
+    params.wardRank,
+    params.explicitHint
+  );
+
+  return {
+    ...localResult,
+    transcript: cleanText,
+  };
 }
 
 export async function fetchServerTtsAudio(text: string): Promise<string | null> {
+  if (!(await checkServerVoiceSupport())) {
+    return null;
+  }
+
   try {
     const response = await fetch('./api/tts', {
       method: 'POST',
