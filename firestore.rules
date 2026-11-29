@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLanguage(lang) {
+      return lang in ['en-IN', 'hi-IN', 'te-IN'];
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['waste', 'water', 'public_space', 'energy'];
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return val is number && val >= 0 && val <= maxVal;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
+    }
+
+    function isValidDailyHistory(arr) {
+      return arr is list
+        && arr.size() <= 14
+        && (
+          arr.size() == 0 || (
+            arr[0] is map
+            && arr[0].keys().hasAll(['dayLabel', 'actionsCount', 'xpEarned'])
+            && arr[0].keys().hasOnly(['dayLabel', 'actionsCount', 'xpEarned'])
+            && arr[0].dayLabel is string && arr[0].dayLabel.size() >= 1 && arr[0].dayLabel.size() <= 24
+            && isNonNegNumber(arr[0].actionsCount, 500)
+            && isNonNegNumber(arr[0].xpEarned, 100000)
+          )
+        );
+    }
+
+    function isValidCitizenProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'wardId',
+          'wardLabel',
+          'city',
+          'preferredLanguage',
+          'xp',
+          'streakDays',
+          'missionsCompleted',
+          'wasteKg',
+          'waterLitres',
+          'publicSqm',
+          'energyKwh',
+          'voiceQueriesCount',
+          'drivesJoined',
+          'completedMissionIds',
+          'dailyHistory',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'wardId',
+          'wardLabel',
+          'city',
+          'preferredLanguage',
+          'xp',
+          'streakDays',
+          'missionsCompleted',
+          'wasteKg',
+          'waterLitres',
+          'publicSqm',
+          'energyKwh',
+          'voiceQueriesCount',
+          'drivesJoined',
+          'completedMissionIds',
+          'dailyHistory',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && isValidShortId(data.wardId)
+        && data.wardLabel is string && data.wardLabel.size() >= 1 && data.wardLabel.size() <= 64
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 48
+        && isValidLanguage(data.preferredLanguage)
+        && isNonNegNumber(data.xp, 1000000)
+        && isNonNegNumber(data.streakDays, 10000)
+        && isNonNegNumber(data.missionsCompleted, 100000)
+        && isNonNegNumber(data.wasteKg, 100000)
+        && isNonNegNumber(data.waterLitres, 10000000)
+        && isNonNegNumber(data.publicSqm, 1000000)
+        && isNonNegNumber(data.energyKwh, 1000000)
+        && isNonNegNumber(data.voiceQueriesCount, 100000)
+        && isValidStringList(data.drivesJoined, 20)
+        && isValidStringList(data.completedMissionIds, 50)
+        && isValidDailyHistory(data.dailyHistory)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmission(data, userId, submissionId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'missionId',
+          'missionTitle',
+          'category',
+          'note',
+          'wardName',
+          'photoFileName',
+          'timestamp',
+          'xpAwarded',
+          'impactDelta',
+          'impactUnit',
+          'verificationSteps',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'missionId',
+          'missionTitle',
+          'category',
+          'note',
+          'wardName',
+          'photoFileName',
+          'timestamp',
+          'xpAwarded',
+          'impactDelta',
+          'impactUnit',
+          'verificationSteps',
+          'createdAt'
+        ])
+        && isValidShortId(data.id) && data.id == submissionId
+        && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && data.missionId is string && data.missionId.size() >= 1 && data.missionId.size() <= 64
+        && data.missionTitle is string && data.missionTitle.size() >= 1 && data.missionTitle.size() <= 120
+        && isValidCategory(data.category)
+        && data.note is string && data.note.size() >= 1 && data.note.size() <= 600
+        && data.wardName is string && data.wardName.size() >= 1 && data.wardName.size() <= 64
+        && data.photoFileName is string && data.photoFileName.size() >= 1 && data.photoFileName.size() <= 128
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && isNonNegNumber(data.xpAwarded, 10000)
+        && isNonNegNumber(data.impactDelta, 100000)
+        && data.impactUnit is string && data.impactUnit.size() >= 1 && data.impactUnit.size() <= 64
+        && isValidStringList(data.verificationSteps, 10)
+        && data.createdAt is timestamp;
+    }
+
+    match /citizens/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidCitizenProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidCitizenProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update profile identity, ward, or preferred language
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'wardId',
+            'wardLabel',
+            'city',
+            'preferredLanguage',
+            'updatedAt'
+          ])
+          ||
+          // Action: Record voice query counter
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'voiceQueriesCount',
+            'updatedAt'
+          ])
+          ||
+          // Action: Join or leave collaborative ward drives
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'drivesJoined',
+            'updatedAt'
+          ])
+          ||
+          // Action: Contribute to a drive or log verified mission progress
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'xp',
+            'streakDays',
+            'missionsCompleted',
+            'wasteKg',
+            'waterLitres',
+            'publicSqm',
+            'energyKwh',
+            'completedMissionIds',
+            'dailyHistory',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      match /submissions/{submissionId} {
+        allow get: if isValidId(userId)
+          && isValidShortId(submissionId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/citizens/$(userId));
+
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidShortId(submissionId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/citizens/$(userId))
+          && isValidSubmission(incoming(), userId, submissionId)
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

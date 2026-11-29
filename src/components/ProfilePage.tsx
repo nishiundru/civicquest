@@ -1,12 +1,24 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, MapPin, RotateCcw, User } from 'lucide-react';
+import { ArrowLeft, Check, LogIn, LogOut, MapPin, RotateCcw, ShieldCheck, User } from 'lucide-react';
 import { INITIAL_WARDS, LANGUAGES, getCitizenLevel } from '../data/civicData';
 import { CitizenProfile, LanguageCode, NeighbourhoodWard } from '../types/civic';
+
+interface AuthAccountSummary {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
 
 interface ProfilePageProps {
   citizen: CitizenProfile;
   wards: NeighbourhoodWard[];
   wardRank: number;
+  authUser: AuthAccountSummary | null;
+  authBusy: boolean;
+  authError: string | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onSaveProfile: (updates: {
     name: string;
     wardId: string;
@@ -22,6 +34,11 @@ export function ProfilePage({
   citizen,
   wards,
   wardRank,
+  authUser,
+  authBusy,
+  authError,
+  onSignIn,
+  onSignOut,
   onSaveProfile,
   onBackToDashboard,
   onResetPrototype,
@@ -152,14 +169,74 @@ export function ProfilePage({
             Citizen Profile
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-[#52525B]">
-            Edit your display name, neighbourhood ward, city, and spoken language for this
-            prototype. Changes save locally in your browser.
+            {authUser
+              ? 'Signed in with Google. Changes to your name, ward, and progress sync to your cloud account.'
+              : 'Sign in with Google to save your citizen profile, XP, and mission logs across devices.'}
           </p>
         </div>
 
         <div className="font-mono text-xs text-[#52525B] tabular-nums">
           Level {levelInfo.level} · {citizen.xp.toLocaleString()} XP · Ward Rank #{wardRank}
         </div>
+      </div>
+
+      <div className="mt-6 rounded-lg border border-[#E4E4E7] bg-white p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {authUser?.photoURL ? (
+              <img
+                src={authUser.photoURL}
+                alt={authUser.displayName || citizen.name}
+                referrerPolicy="no-referrer"
+                className="h-11 w-11 shrink-0 rounded-full border border-[#E4E4E7] object-cover"
+              />
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-[#FAFAF9] text-[#0F766E]">
+                <ShieldCheck className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#18181B] truncate">
+                {authUser ? `Signed in as ${authUser.displayName || citizen.name}` : 'Guest Session (Local Only)'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#52525B] truncate">
+                {authUser
+                  ? `${authUser.email || 'Verified Google account'} · Synced to Firestore`
+                  : 'Sign in with Google to persist your profile and civic logs in the cloud.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {authUser ? (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onSignOut}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-4 py-2 text-xs font-semibold text-[#18181B] transition-colors duration-150 ease-out hover:bg-[#F4F4F5] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <LogOut className="h-4 w-4 text-[#52525B]" strokeWidth={1.5} aria-hidden="true" />
+                <span>{authBusy ? 'Signing out...' : 'Sign Out'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onSignIn}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#18181B] px-4 py-2 text-xs font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#27272A] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <LogIn className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {authError && (
+          <p className="mt-3 text-xs font-medium text-[#B91C1C]" role="alert">
+            {authError}
+          </p>
+        )}
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
@@ -301,7 +378,11 @@ export function ProfilePage({
           {savedNotice && !hasUnsavedChanges && (
             <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E]">
               <Check className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>Profile updated and saved locally.</span>
+              <span>
+                {authUser
+                  ? 'Profile updated and synced to your Google account.'
+                  : 'Profile updated and saved locally.'}
+              </span>
             </p>
           )}
 

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { EvidenceModal } from './components/EvidenceModal';
 import { HeroOverview } from './components/HeroOverview';
 import { ImpactAndBadges } from './components/ImpactAndBadges';
@@ -13,6 +14,18 @@ import {
   INITIAL_MISSIONS,
   INITIAL_WARDS,
 } from './data/civicData';
+import { auth, googleProvider } from './firebase';
+import {
+  ensureCitizenDocument,
+  recordMissionSubmissionInFirestore,
+  resetCitizenAccountInFirestore,
+  subscribeToCitizenProfile,
+  subscribeToCitizenSubmissions,
+  updateCitizenDrivesInFirestore,
+  updateCitizenIdentityInFirestore,
+  updateCitizenVoiceCountInFirestore,
+  updateCitizenXpInFirestore,
+} from './services/citizenStore';
 import {
   ActiveSection,
   CitizenProfile,
@@ -30,6 +43,37 @@ interface PersistedState {
   missions: Mission[];
   drives: CollaborativeDrive[];
   wards: NeighbourhoodWard[];
+}
+
+function buildWardsForCitizen(
+  wards: NeighbourhoodWard[],
+  citizen: Pick<CitizenProfile, 'wardId' | 'wardLabel' | 'city' | 'xp' | 'wasteKg' | 'waterLitres' | 'streakDays'>
+): NeighbourhoodWard[] {
+  const baseWards = wards
+    .filter((w) => w.id !== 'ward-custom')
+    .map((w) => ({
+      ...w,
+      isUserWard: w.id === citizen.wardId,
+    }));
+
+  if (citizen.wardId !== 'ward-custom') {
+    return baseWards;
+  }
+
+  return [
+    ...baseWards,
+    {
+      id: 'ward-custom',
+      wardName: citizen.wardLabel,
+      city: citizen.city,
+      activeCitizens: 1,
+      weeklyXp: citizen.xp,
+      wasteDivertedKg: citizen.wasteKg,
+      waterSavedLitres: citizen.waterLitres,
+      avgStreakDays: citizen.streakDays,
+      isUserWard: true,
+    },
+  ];
 }
 
 function loadInitialState(): PersistedState {
@@ -74,11 +118,41 @@ function loadInitialState(): PersistedState {
   }
 }
 
+function formatAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in popup was closed before completing.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This domain is not yet authorized in Firebase Authentication settings.';
+  }
+  return 'Could not complete Google sign-in. Please try again.';
+}
+
 export default function App() {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [activeSection, setActiveSection] = useState<ActiveSection>('voice');
   const [isProfileView, setIsProfileView] = useState(false);
   const [activeEvidenceMission, setActiveEvidenceMission] = useState<Mission | null>(null);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [firestoreError, setFirestoreError] = useState<Error | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  if (firestoreError) {
+    throw firestoreError;
+  }
 
   useEffect(() => {
     try {
@@ -87,6 +161,90 @@ export default function App() {
       // Ignore storage quota errors in restricted browsing modes
     }
   }, [state]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !authUser) return;
+
+    let cancelled = false;
+    let unsubProfile = () => {};
+    let unsubSubmissions = () => {};
+
+    async function connectCloudCitizen(user: User) {
+      try {
+        await ensureCitizenDocument(user, stateRef.current.citizen);
+      } catch (err) {
+        if (!cancelled) {
+          setFirestoreError(err instanceof Error ? err : new Error(String(err)));
+        }
+        return;
+      }
+
+      if (cancelled) return;
+
+      unsubProfile = subscribeToCitizenProfile(
+        user.uid,
+        (cloudProfile) => {
+          setState((prev) => ({
+            ...prev,
+            citizen: {
+              ...cloudProfile,
+              submissions: prev.citizen.submissions,
+            },
+            drives: prev.drives.map((d) => ({
+              ...d,
+              joined: cloudProfile.drivesJoined.includes(d.id),
+            })),
+            wards: buildWardsForCitizen(prev.wards, cloudProfile),
+          }));
+        },
+        (err) => {
+          if (!cancelled) setFirestoreError(err);
+        }
+      );
+
+      unsubSubmissions = subscribeToCitizenSubmissions(
+        user.uid,
+        (cloudSubmissions) => {
+          setState((prev) => {
+            const cachedPhotos = new Map(
+              prev.citizen.submissions
+                .filter((s) => Boolean(s.photoDataUrl))
+                .map((s) => [s.id, s.photoDataUrl])
+            );
+            return {
+              ...prev,
+              citizen: {
+                ...prev.citizen,
+                submissions: cloudSubmissions.map((s) => ({
+                  ...s,
+                  photoDataUrl: cachedPhotos.get(s.id) ?? s.photoDataUrl,
+                })),
+              },
+            };
+          });
+        },
+        (err) => {
+          if (!cancelled) setFirestoreError(err);
+        }
+      );
+    }
+
+    void connectCloudCitizen(authUser);
+
+    return () => {
+      cancelled = true;
+      unsubProfile();
+      unsubSubmissions();
+    };
+  }, [authReady, authUser]);
 
   useEffect(() => {
     if (isProfileView) return;
@@ -117,6 +275,36 @@ export default function App() {
     const idx = sorted.findIndex((w) => w.id === state.citizen.wardId);
     return idx >= 0 ? idx + 1 : 2;
   }, [state.wards, state.citizen.wardId]);
+
+  function handleCloudSyncError(err: unknown) {
+    setFirestoreError(err instanceof Error ? err : new Error(String(err)));
+  }
+
+  async function handleSignIn() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+    } catch {
+      setAuthError('Could not sign out right now. Please try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
 
   function handleNavigate(section: ActiveSection) {
     if (section === 'profile') {
@@ -162,9 +350,16 @@ export default function App() {
         preferredLanguage: lang,
       },
     }));
+
+    if (authUser) {
+      void updateCitizenIdentityInFirestore(authUser.uid, { preferredLanguage: lang }).catch(
+        handleCloudSyncError
+      );
+    }
   }
 
   function handleRecordVoiceQuery() {
+    const nextCount = stateRef.current.citizen.voiceQueriesCount + 1;
     setState((prev) => ({
       ...prev,
       citizen: {
@@ -172,126 +367,149 @@ export default function App() {
         voiceQueriesCount: prev.citizen.voiceQueriesCount + 1,
       },
     }));
+
+    if (authUser) {
+      void updateCitizenVoiceCountInFirestore(authUser.uid, nextCount).catch(handleCloudSyncError);
+    }
   }
 
   function handleVerifiedSubmission(submission: EvidenceSubmission) {
-    setState((prev) => {
-      const mission = prev.missions.find((m) => m.id === submission.missionId);
-      const alreadyLoggedToday = (prev.citizen.dailyHistory.at(-1)?.actionsCount ?? 0) > 0;
+    const current = stateRef.current;
+    const mission = current.missions.find((m) => m.id === submission.missionId);
+    const alreadyLoggedToday = (current.citizen.dailyHistory.at(-1)?.actionsCount ?? 0) > 0;
 
-      const updatedHistory = prev.citizen.dailyHistory.map((pt, idx) =>
-        idx === prev.citizen.dailyHistory.length - 1
+    const updatedHistory = current.citizen.dailyHistory.map((pt, idx) =>
+      idx === current.citizen.dailyHistory.length - 1
+        ? {
+            ...pt,
+            actionsCount: pt.actionsCount + 1,
+            xpEarned: pt.xpEarned + submission.xpAwarded,
+          }
+        : pt
+    );
+
+    const wasteDelta = mission?.impactMetric.type === 'waste_kg' ? mission.impactMetric.value : 0;
+    const waterDelta =
+      mission?.impactMetric.type === 'water_litres' ? mission.impactMetric.value : 0;
+    const publicDelta =
+      mission?.impactMetric.type === 'public_sqm' ? mission.impactMetric.value : 0;
+    const energyDelta =
+      mission?.impactMetric.type === 'energy_kwh' ? mission.impactMetric.value : 0;
+
+    const completedSet = new Set(current.citizen.completedMissionIds);
+    completedSet.add(submission.missionId);
+
+    const nextStats = {
+      xp: current.citizen.xp + submission.xpAwarded,
+      streakDays: alreadyLoggedToday
+        ? current.citizen.streakDays
+        : current.citizen.streakDays + 1,
+      missionsCompleted: current.citizen.missionsCompleted + 1,
+      wasteKg: Number((current.citizen.wasteKg + wasteDelta).toFixed(1)),
+      waterLitres: current.citizen.waterLitres + waterDelta,
+      publicSqm: current.citizen.publicSqm + publicDelta,
+      energyKwh: Number((current.citizen.energyKwh + energyDelta).toFixed(1)),
+      completedMissionIds: Array.from(completedSet),
+      dailyHistory: updatedHistory,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      citizen: {
+        ...prev.citizen,
+        ...nextStats,
+        submissions: [submission, ...prev.citizen.submissions],
+      },
+      missions: prev.missions.map((m) =>
+        m.id === submission.missionId ? { ...m, completedCount: m.completedCount + 1 } : m
+      ),
+      wards: prev.wards.map((w) =>
+        w.id === prev.citizen.wardId
           ? {
-              ...pt,
-              actionsCount: pt.actionsCount + 1,
-              xpEarned: pt.xpEarned + submission.xpAwarded,
+              ...w,
+              weeklyXp: w.weeklyXp + submission.xpAwarded,
+              wasteDivertedKg: Number((w.wasteDivertedKg + wasteDelta).toFixed(1)),
+              waterSavedLitres: w.waterSavedLitres + waterDelta,
             }
-          : pt
+          : w
+      ),
+    }));
+
+    if (authUser) {
+      void recordMissionSubmissionInFirestore(authUser.uid, submission, nextStats).catch(
+        handleCloudSyncError
       );
-
-      const wasteDelta = mission?.impactMetric.type === 'waste_kg' ? mission.impactMetric.value : 0;
-      const waterDelta =
-        mission?.impactMetric.type === 'water_litres' ? mission.impactMetric.value : 0;
-      const publicDelta =
-        mission?.impactMetric.type === 'public_sqm' ? mission.impactMetric.value : 0;
-      const energyDelta =
-        mission?.impactMetric.type === 'energy_kwh' ? mission.impactMetric.value : 0;
-
-      const completedSet = new Set(prev.citizen.completedMissionIds);
-      completedSet.add(submission.missionId);
-
-      return {
-        ...prev,
-        citizen: {
-          ...prev.citizen,
-          xp: prev.citizen.xp + submission.xpAwarded,
-          streakDays: alreadyLoggedToday
-            ? prev.citizen.streakDays
-            : prev.citizen.streakDays + 1,
-          missionsCompleted: prev.citizen.missionsCompleted + 1,
-          wasteKg: Number((prev.citizen.wasteKg + wasteDelta).toFixed(1)),
-          waterLitres: prev.citizen.waterLitres + waterDelta,
-          publicSqm: prev.citizen.publicSqm + publicDelta,
-          energyKwh: Number((prev.citizen.energyKwh + energyDelta).toFixed(1)),
-          completedMissionIds: Array.from(completedSet),
-          submissions: [submission, ...prev.citizen.submissions],
-          dailyHistory: updatedHistory,
-        },
-        missions: prev.missions.map((m) =>
-          m.id === submission.missionId ? { ...m, completedCount: m.completedCount + 1 } : m
-        ),
-        wards: prev.wards.map((w) =>
-          w.id === prev.citizen.wardId
-            ? {
-                ...w,
-                weeklyXp: w.weeklyXp + submission.xpAwarded,
-                wasteDivertedKg: Number((w.wasteDivertedKg + wasteDelta).toFixed(1)),
-                waterSavedLitres: w.waterSavedLitres + waterDelta,
-              }
-            : w
-        ),
-      };
-    });
+    }
   }
 
   function handleToggleJoinDrive(driveId: string) {
-    setState((prev) => {
-      const targetDrive = prev.drives.find((d) => d.id === driveId);
-      if (!targetDrive) return prev;
-      const nextJoined = !targetDrive.joined;
+    const current = stateRef.current;
+    const targetDrive = current.drives.find((d) => d.id === driveId);
+    if (!targetDrive) return;
+    const nextJoined = !targetDrive.joined;
 
-      const drivesJoinedSet = new Set(prev.citizen.drivesJoined);
-      if (nextJoined) {
-        drivesJoinedSet.add(driveId);
-      } else {
-        drivesJoinedSet.delete(driveId);
-      }
+    const drivesJoinedSet = new Set(current.citizen.drivesJoined);
+    if (nextJoined) {
+      drivesJoinedSet.add(driveId);
+    } else {
+      drivesJoinedSet.delete(driveId);
+    }
+    const nextDrivesJoined = Array.from(drivesJoinedSet);
 
-      return {
-        ...prev,
-        drives: prev.drives.map((d) =>
-          d.id === driveId
-            ? {
-                ...d,
-                joined: nextJoined,
-                participants: Math.max(1, d.participants + (nextJoined ? 1 : -1)),
-              }
-            : d
-        ),
-        citizen: {
-          ...prev.citizen,
-          drivesJoined: Array.from(drivesJoinedSet),
-        },
-      };
-    });
+    setState((prev) => ({
+      ...prev,
+      drives: prev.drives.map((d) =>
+        d.id === driveId
+          ? {
+              ...d,
+              joined: nextJoined,
+              participants: Math.max(1, d.participants + (nextJoined ? 1 : -1)),
+            }
+          : d
+      ),
+      citizen: {
+        ...prev.citizen,
+        drivesJoined: nextDrivesJoined,
+      },
+    }));
+
+    if (authUser) {
+      void updateCitizenDrivesInFirestore(authUser.uid, nextDrivesJoined).catch(
+        handleCloudSyncError
+      );
+    }
   }
 
   function handleContributeDrive(driveId: string) {
-    setState((prev) => {
-      const drive = prev.drives.find((d) => d.id === driveId);
-      if (!drive) return prev;
-      const increment = drive.category === 'water' ? 40 : drive.category === 'public_space' ? 12 : 1;
-      const bonusXp = 45;
+    const current = stateRef.current;
+    const drive = current.drives.find((d) => d.id === driveId);
+    if (!drive) return;
+    const increment = drive.category === 'water' ? 40 : drive.category === 'public_space' ? 12 : 1;
+    const bonusXp = 45;
+    const nextXp = current.citizen.xp + bonusXp;
 
-      return {
-        ...prev,
-        drives: prev.drives.map((d) =>
-          d.id === driveId
-            ? {
-                ...d,
-                currentProgress: Math.min(d.targetGoal, d.currentProgress + increment),
-              }
-            : d
-        ),
-        citizen: {
-          ...prev.citizen,
-          xp: prev.citizen.xp + bonusXp,
-        },
-        wards: prev.wards.map((w) =>
-          w.id === prev.citizen.wardId ? { ...w, weeklyXp: w.weeklyXp + bonusXp } : w
-        ),
-      };
-    });
+    setState((prev) => ({
+      ...prev,
+      drives: prev.drives.map((d) =>
+        d.id === driveId
+          ? {
+              ...d,
+              currentProgress: Math.min(d.targetGoal, d.currentProgress + increment),
+            }
+          : d
+      ),
+      citizen: {
+        ...prev.citizen,
+        xp: prev.citizen.xp + bonusXp,
+      },
+      wards: prev.wards.map((w) =>
+        w.id === prev.citizen.wardId ? { ...w, weeklyXp: w.weeklyXp + bonusXp } : w
+      ),
+    }));
+
+    if (authUser) {
+      void updateCitizenXpInFirestore(authUser.uid, nextXp).catch(handleCloudSyncError);
+    }
   }
 
   function handleSaveProfile(updates: {
@@ -302,44 +520,24 @@ export default function App() {
     preferredLanguage: LanguageCode;
   }) {
     setState((prev) => {
-      const baseWards = prev.wards
-        .filter((w) => w.id !== 'ward-custom')
-        .map((w) => ({
-          ...w,
-          isUserWard: w.id === updates.wardId,
-        }));
-
-      const nextWards =
-        updates.wardId === 'ward-custom'
-          ? [
-              ...baseWards,
-              {
-                id: 'ward-custom',
-                wardName: updates.wardLabel,
-                city: updates.city,
-                activeCitizens: 1,
-                weeklyXp: prev.citizen.xp,
-                wasteDivertedKg: prev.citizen.wasteKg,
-                waterSavedLitres: prev.citizen.waterLitres,
-                avgStreakDays: prev.citizen.streakDays,
-                isUserWard: true,
-              },
-            ]
-          : baseWards;
-
+      const nextCitizen = {
+        ...prev.citizen,
+        name: updates.name,
+        wardId: updates.wardId,
+        wardLabel: updates.wardLabel,
+        city: updates.city,
+        preferredLanguage: updates.preferredLanguage,
+      };
       return {
         ...prev,
-        citizen: {
-          ...prev.citizen,
-          name: updates.name,
-          wardId: updates.wardId,
-          wardLabel: updates.wardLabel,
-          city: updates.city,
-          preferredLanguage: updates.preferredLanguage,
-        },
-        wards: nextWards,
+        citizen: nextCitizen,
+        wards: buildWardsForCitizen(prev.wards, nextCitizen),
       };
     });
+
+    if (authUser) {
+      void updateCitizenIdentityInFirestore(authUser.uid, updates).catch(handleCloudSyncError);
+    }
   }
 
   function handleResetPrototype() {
@@ -350,7 +548,20 @@ export default function App() {
       drives: INITIAL_DRIVES,
       wards: INITIAL_WARDS,
     });
+
+    if (authUser) {
+      void resetCitizenAccountInFirestore(authUser.uid).catch(handleCloudSyncError);
+    }
   }
+
+  const authSummary = authUser
+    ? {
+        uid: authUser.uid,
+        email: authUser.email,
+        displayName: authUser.displayName,
+        photoURL: authUser.photoURL,
+      }
+    : null;
 
   return (
     <div className="min-h-screen bg-[#FAFAF9] text-[#18181B]">
@@ -361,12 +572,28 @@ export default function App() {
         onStartVoiceQuest={handleStartVoiceQuest}
       />
 
+      {authError && !isProfileView && (
+        <div
+          role="alert"
+          className="mx-auto mt-4 flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
+        >
+          <p className="w-full rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#B91C1C]">
+            {authError}
+          </p>
+        </div>
+      )}
+
       {isProfileView ? (
         <main>
           <ProfilePage
             citizen={state.citizen}
             wards={state.wards}
             wardRank={wardRank}
+            authUser={authSummary}
+            authBusy={authBusy}
+            authError={authError}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
             onSaveProfile={handleSaveProfile}
             onBackToDashboard={handleGoHome}
             onResetPrototype={handleResetPrototype}
@@ -378,10 +605,13 @@ export default function App() {
             citizen={state.citizen}
             selectedLanguage={state.citizen.preferredLanguage}
             wardRank={wardRank}
+            isSignedIn={Boolean(authUser)}
+            isAuthBusy={authBusy}
             onSelectLanguage={handleSelectLanguage}
             onStartVoiceQuest={handleStartVoiceQuest}
             onBrowseMissions={() => handleNavigate('missions')}
             onOpenProfile={() => handleNavigate('profile')}
+            onSignIn={() => void handleSignIn()}
           />
 
           <VoiceStudio

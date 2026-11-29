@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "CitizenProfile": {
+      "title": "CitizenProfile",
+      "description": "Authenticated citizen profile, location, language preference, and civic engagement metrics.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the citizen.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Citizen display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "wardId": {
+          "type": "string",
+          "description": "Selected ward identifier or ward-custom.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "wardLabel": {
+          "type": "string",
+          "description": "Neighbourhood or ward label.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "city": {
+          "type": "string",
+          "description": "City name.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Preferred Indian language locale code.",
+          "enum": ["en-IN", "hi-IN", "te-IN"]
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total civic experience points earned."
+        },
+        "streakDays": {
+          "type": "number",
+          "description": "Consecutive daily civic action streak."
+        },
+        "missionsCompleted": {
+          "type": "number",
+          "description": "Count of verified civic missions completed."
+        },
+        "wasteKg": {
+          "type": "number",
+          "description": "Total waste diverted in kilograms."
+        },
+        "waterLitres": {
+          "type": "number",
+          "description": "Total water conserved in litres."
+        },
+        "publicSqm": {
+          "type": "number",
+          "description": "Total public space restored in square meters."
+        },
+        "energyKwh": {
+          "type": "number",
+          "description": "Total energy conserved in kWh."
+        },
+        "voiceQueriesCount": {
+          "type": "number",
+          "description": "Count of voice assistant queries made."
+        },
+        "drivesJoined": {
+          "type": "array",
+          "description": "Bounded list of joined collaborative drive IDs."
+        },
+        "completedMissionIds": {
+          "type": "array",
+          "description": "Bounded list of completed mission IDs."
+        },
+        "dailyHistory": {
+          "type": "array",
+          "description": "Bounded 7-day habit chart history."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "wardId",
+        "wardLabel",
+        "city",
+        "preferredLanguage",
+        "xp",
+        "streakDays",
+        "missionsCompleted",
+        "wasteKg",
+        "waterLitres",
+        "publicSqm",
+        "energyKwh",
+        "voiceQueriesCount",
+        "drivesJoined",
+        "completedMissionIds",
+        "dailyHistory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EvidenceSubmission": {
+      "title": "EvidenceSubmission",
+      "description": "Verified real-world civic mission submission metadata owned by a citizen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Submission document ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "missionId": {
+          "type": "string",
+          "description": "Completed mission identifier.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "missionTitle": {
+          "type": "string",
+          "description": "Mission title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Civic category.",
+          "enum": ["waste", "water", "public_space", "energy"]
+        },
+        "note": {
+          "type": "string",
+          "description": "Citizen field note.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "wardName": {
+          "type": "string",
+          "description": "Ward name where action occurred.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "photoFileName": {
+          "type": "string",
+          "description": "Uploaded evidence filename.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Formatted submission display time.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "xpAwarded": {
+          "type": "number",
+          "description": "XP awarded for this submission."
+        },
+        "impactDelta": {
+          "type": "number",
+          "description": "Numeric impact contribution."
+        },
+        "impactUnit": {
+          "type": "string",
+          "description": "Impact measurement unit.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "verificationSteps": {
+          "type": "array",
+          "description": "Verification audit checklist steps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "missionId",
+        "missionTitle",
+        "category",
+        "note",
+        "wardName",
+        "photoFileName",
+        "timestamp",
+        "xpAwarded",
+        "impactDelta",
+        "impactUnit",
+        "verificationSteps",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/citizens/{userId}": {
+      "schema": { "$ref": "#/entities/CitizenProfile" },
+      "description": "Per-citizen private civic profile, location settings, and impact progress."
+    },
+    "/citizens/{userId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/EvidenceSubmission" },
+      "description": "Per-citizen verified civic mission evidence logs."
+    }
+  }
+}

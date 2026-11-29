@@ -1,4 +1,4 @@
-import { ArrowRight, Globe, MapPin, Mic } from 'lucide-react';
+import { ArrowRight, Globe, LogIn, MapPin, Mic } from 'lucide-react';
 import { CIVIC_IMAGES } from '../data/assets';
 import { LANGUAGES, getCitizenLevel } from '../data/civicData';
 import { CitizenProfile, LanguageCode } from '../types/civic';
@@ -7,20 +7,26 @@ interface HeroOverviewProps {
   citizen: CitizenProfile;
   selectedLanguage: LanguageCode;
   wardRank: number;
+  isSignedIn: boolean;
+  isAuthBusy: boolean;
   onSelectLanguage: (lang: LanguageCode) => void;
   onStartVoiceQuest: () => void;
   onBrowseMissions: () => void;
   onOpenProfile: () => void;
+  onSignIn: () => void;
 }
 
 export function HeroOverview({
   citizen,
   selectedLanguage,
   wardRank,
+  isSignedIn,
+  isAuthBusy,
   onSelectLanguage,
   onStartVoiceQuest,
   onBrowseMissions,
   onOpenProfile,
+  onSignIn,
 }: HeroOverviewProps) {
   const activeLang = LANGUAGES.find((l) => l.code === selectedLanguage) ?? LANGUAGES[0];
   const levelInfo = getCitizenLevel(citizen.xp);
@@ -31,24 +37,38 @@ export function HeroOverview({
         <div className="flex flex-col justify-between lg:col-span-7">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E4E7] pb-4">
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                aria-label="Edit citizen name and location"
-                className="group flex min-h-[40px] items-center gap-3 rounded-lg pr-2 text-left transition-colors duration-150 ease-out hover:bg-[#F4F4F5] cursor-pointer"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-white text-[#0F766E]">
-                  <MapPin className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#18181B] truncate group-hover:text-[#0F766E]">
-                    {citizen.name}
-                  </p>
-                  <p className="text-xs text-[#52525B] truncate tabular-nums">
-                    {citizen.wardLabel} · {citizen.city} · Rank #{wardRank} · Edit profile
-                  </p>
-                </div>
-              </button>
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  aria-label="Edit citizen name and location"
+                  className="group flex min-h-[40px] items-center gap-3 rounded-lg pr-2 text-left transition-colors duration-150 ease-out hover:bg-[#F4F4F5] cursor-pointer"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E4E4E7] bg-white text-[#0F766E]">
+                    <MapPin className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#18181B] truncate group-hover:text-[#0F766E]">
+                      {citizen.name}
+                    </p>
+                    <p className="text-xs text-[#52525B] truncate tabular-nums">
+                      {citizen.wardLabel} · {citizen.city} · Rank #{wardRank} · Edit profile
+                    </p>
+                  </div>
+                </button>
+
+                {!isSignedIn && (
+                  <button
+                    type="button"
+                    disabled={isAuthBusy}
+                    onClick={onSignIn}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] transition-colors duration-150 ease-out hover:bg-[#F4F4F5] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <LogIn className="h-3.5 w-3.5 text-[#0F766E]" strokeWidth={1.5} aria-hidden="true" />
+                    <span>{isAuthBusy ? 'Signing in...' : 'Sign in'}</span>
+                  </button>
+                )}
+              </div>
 
               <div className="flex items-center gap-1.5">
                 <Globe className="h-4 w-4 text-[#52525B]" strokeWidth={1.5} aria-hidden="true" />
